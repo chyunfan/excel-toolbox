@@ -72,6 +72,44 @@ body {
   background: var(--gray-100);
   padding: 2px 10px; border-radius: 20px;
 }
+.app-header .stats-btn {
+  margin-left: auto; flex-shrink: 0;
+  padding: 5px 12px; border: var(--border); border-radius: 6px;
+  background: none; cursor: pointer; font-size: 12px; font-family: var(--font);
+  color: var(--gray-600); display: flex; align-items: center; gap: 5px;
+  transition: all 0.15s;
+}
+.app-header .stats-btn:hover {
+  background: var(--gray-50); color: var(--gray-800);
+}
+/* ===== Stats Modal ===== */
+.modal-overlay {
+  display: none; position: fixed; z-index: 500;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.25);
+}
+.modal-overlay.show { display: flex; align-items: center; justify-content: center; }
+.modal-box {
+  background: #fff; border-radius: 12px; border: 0.5px solid #D3D1C7;
+  padding: 24px 28px; width: 420px; max-width: 90vw;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+}
+.modal-box h2 { font-size: 15px; font-weight: 500; margin-bottom: 16px; color: var(--gray-800); }
+.modal-box .stat-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0; font-size: 13px; border-bottom: 0.5px solid #F1EFE8;
+}
+.modal-box .stat-row:last-child { border-bottom: none; }
+.modal-box .stat-label { color: var(--gray-600); }
+.modal-box .stat-count { font-weight: 500; color: var(--primary-dark); font-size: 15px; }
+.modal-box .stat-total { font-weight: 600; color: var(--primary-dark); font-size: 15px; }
+.modal-box .stat-empty { color: var(--gray-400); font-size: 13px; text-align: center; padding: 16px 0; }
+.modal-box .modal-footer { margin-top: 16px; padding-top: 12px; border-top: 0.5px solid #D3D1C7; display: flex; gap: 8px; justify-content: flex-end; }
+.modal-box .modal-footer .btn { padding: 6px 16px; font-size: 12px; }
+.modal-box .modal-total-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 0 4px; font-size: 13px; margin-top: 4px; border-top: 1px solid var(--gray-200);
+}
 .container { max-width: 1200px; margin: 0 auto; padding: 24px 20px 60px; }
 
 /* ===== Steps Indicator ===== */
@@ -345,6 +383,18 @@ select:focus, input:focus { border-color: var(--primary); }
     <span class="brand-text">Excel 批量处理工具箱</span>
   </button>
   <span class="badge">纯前端 · 数据不上传</span>
+  <button class="stats-btn" id="statsBtn" title="查看使用统计">📊 统计</button>
+</div>
+
+<!-- ===== Stats Modal ===== -->
+<div class="modal-overlay" id="statsModal">
+  <div class="modal-box">
+    <h2>操作统计</h2>
+    <div id="statsContent"><div class="stat-empty">暂无统计数据</div></div>
+      <div class="modal-footer">
+        <button class="btn" id="statsCloseBtn">关闭</button>
+      </div>
+  </div>
 </div>
 
 <div class="container">
@@ -462,6 +512,59 @@ const state = {
   templateFile: null,  // for print template split
   parsedCache: {},     // file.name -> workbook JSON
 };
+
+// ===== Usage stats (persisted in localStorage) =====
+function getStats() {
+  try { return JSON.parse(localStorage.getItem('excelToolboxStats') || '{}'); } catch { return {}; }
+}
+function saveStats(stats) {
+  try { localStorage.setItem('excelToolboxStats', JSON.stringify(stats)); } catch {}
+}
+function saveStats(stats) {
+  try { localStorage.setItem('excelToolboxStats', JSON.stringify(stats)); } catch {}
+}
+function recordUsage(opName) {
+  const stats = getStats();
+  stats[opName] = (stats[opName] || 0) + 1;
+  stats['_total'] = (stats['_total'] || 0) + 1;
+  saveStats(stats);
+  updateStatsBadge();
+}
+function updateStatsBadge() {
+  const stats = getStats();
+  const total = stats['_total'] || 0;
+  const btn = document.getElementById('statsBtn');
+  if (btn) btn.textContent = total > 0 ? `📊 ${total}` : '📊 统计';
+}
+function showStats() {
+  const stats = getStats();
+  const container = document.getElementById('statsContent');
+  const opLabels = {
+    'merge-detail': '多表合并 · 明细合并',
+    'merge-sum': '多表合并 · 数据合计',
+    'split-rows': '单表拆分 · 按行/列拆分',
+    'split-template': '单表拆分 · 拆分至打印模板',
+    'extract-sheets': '工作表提取',
+    'convert-csv': '格式转换 · 转 CSV',
+    'convert-json': '格式转换 · 转 JSON',
+  };
+  const total = stats['_total'] || 0;
+  const opNames = Object.keys(opLabels);
+  let html = '';
+  opNames.forEach(key => {
+    const count = stats[key] || 0;
+    if (count > 0) {
+      html += `<div class="stat-row"><span class="stat-label">${opLabels[key]}</span><span class="stat-count">${count} 次</span></div>`;
+    }
+  });
+  if (!html) {
+    html = '<div class="stat-empty">暂无统计数据</div>';
+  } else {
+    html += `<div class="stat-total-row"><span class="stat-label">合计</span><span class="stat-total">${total} 次</span></div>`;
+  }
+  container.innerHTML = html;
+  document.getElementById('statsModal').classList.add('show');
+}
 
 // ============================================================
 // CORE UTILITIES
@@ -1804,6 +1907,7 @@ async function execMergeDetail() {
   updateProgress(100, '完成');
   showResultFile('合并结果.xlsx', blob);
   execStatus.textContent = `✅ 完成：共 ${allRows.length} 行合并`;
+  recordUsage('merge-detail');
 }
 
 // ===== Execute: Merge Sum =====
@@ -1846,6 +1950,7 @@ async function execMergeSum() {
   const blob = new Blob([outBuf], { type: 'application/octet-stream' });
   showResultFile('合计结果.xlsx', blob);
   execStatus.textContent = `✅ 完成：以第一个文件为模板，${total} 个 Sheet 已完成数值 ${aggr}`;
+  recordUsage('merge-sum');
 }
 
 // ===== Execute: Split Rows =====
@@ -1893,6 +1998,7 @@ async function execSplitRows() {
   }
 
   execStatus.textContent = `✅ 完成：拆分为 ${total} 份`;
+  recordUsage('split-rows');
 }
 
 // ===== Execute: Split Template =====
@@ -2147,6 +2253,7 @@ async function execSplitTemplate() {
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   showResultFile('模板填充结果.zip', zipBlob);
   execStatus.textContent = `✅ 完成：${data.length} 份模板已填充`;
+  recordUsage('split-template');
 }
 
 // ===== Execute: Extract =====
@@ -2205,6 +2312,7 @@ async function execExtract() {
   }
 
   execStatus.textContent = `✅ 完成：${extractSheets.length} 个 Sheet 已提取`;
+  recordUsage('extract-sheets');
 }
 
 // ===== Execute: Convert CSV =====
@@ -2233,6 +2341,7 @@ async function execConvertCsv() {
     showResultFile('CSV转换结果.zip', zipBlob);
   }
   execStatus.textContent = '✅ CSV 转换完成';
+  recordUsage('convert-csv');
 }
 
 // ===== Execute: Convert JSON =====
@@ -2271,6 +2380,7 @@ async function execConvertJson() {
     showResultFile('JSON转换结果.zip', zipBlob);
   }
   execStatus.textContent = '✅ JSON 转换完成';
+  recordUsage('convert-json');
 }
 
 // ============================================================
@@ -2311,6 +2421,18 @@ document.getElementById('homeBtn').addEventListener('click', () => {
     resetAll();
   }
 });
+
+// ===== Stats modal =====
+document.getElementById('statsBtn').addEventListener('click', showStats);
+document.getElementById('statsCloseBtn').addEventListener('click', () => {
+  document.getElementById('statsModal').classList.remove('show');
+});
+document.getElementById('statsModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) document.getElementById('statsModal').classList.remove('show');
+});
+
+// Init badge
+updateStatsBadge();
 
 // ============================================================
 // INIT
