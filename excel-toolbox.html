@@ -104,6 +104,7 @@ body {
 .modal-box .stat-count { font-weight: 500; color: var(--primary-dark); font-size: 15px; }
 .modal-box .stat-total { font-weight: 600; color: var(--primary-dark); font-size: 15px; }
 .modal-box .stat-empty { color: var(--gray-400); font-size: 13px; text-align: center; padding: 16px 0; }
+.modal-box .stat-mode-tag { color: var(--primary); font-size: 12px; text-align: center; padding: 6px 0 10px; }
 .modal-box .modal-footer { margin-top: 16px; padding-top: 12px; border-top: 0.5px solid #D3D1C7; display: flex; gap: 8px; justify-content: flex-end; }
 .modal-box .modal-footer .btn { padding: 6px 16px; font-size: 12px; }
 .modal-box .modal-total-row {
@@ -513,31 +514,68 @@ const state = {
   parsedCache: {},     // file.name -> workbook JSON
 };
 
-// ===== Usage stats (persisted in localStorage) =====
-function getStats() {
-  try { return JSON.parse(localStorage.getItem('excelToolboxStats') || '{}'); } catch { return {}; }
+// ===== Usage Stats (shared via server API, fallback localStorage) =====
+const STATS_API = (() => {
+  const base = location.pathname.substring(0, location.pathname.lastIndexOf('/') + 1);
+  return base + 'api/stats';
+})();
+const STATS_KEY = 'excelToolboxStats';
+let _statsCache = null;
+let _statsMode = 'unknown';
+
+async function detectStatsMode() {
+  if (location.protocol === 'file:') { _statsMode = 'local'; return 'local'; }
+  try {
+    const r = await fetch(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    if (r.ok) { _statsMode = 'shared'; return 'shared'; }
+  } catch (e) {}
+  _statsMode = 'local';
+  return 'local';
 }
-function saveStats(stats) {
-  try { localStorage.setItem('excelToolboxStats', JSON.stringify(stats)); } catch {}
+
+async function getStats() {
+  if (_statsCache) return JSON.parse(JSON.stringify(_statsCache));
+  if (_statsMode === 'local' || location.protocol === 'file:') {
+    try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
+  }
+  try {
+    const r = await fetch(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    if (r.ok) { const d = await r.json(); _statsCache = d; return JSON.parse(JSON.stringify(d)); }
+  } catch (e) {}
+  try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
 }
-function saveStats(stats) {
-  try { localStorage.setItem('excelToolboxStats', JSON.stringify(stats)); } catch {}
+
+async function saveStats(stats) {
+  _statsCache = JSON.parse(JSON.stringify(stats));
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+  if (_statsMode === 'shared') {
+    try {
+      await fetch(STATS_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(stats),
+      });
+    } catch (e) {}
+  }
 }
+
 function recordUsage(opName) {
-  const stats = getStats();
-  stats[opName] = (stats[opName] || 0) + 1;
-  stats['_total'] = (stats['_total'] || 0) + 1;
-  saveStats(stats);
-  updateStatsBadge();
+  getStats().then(stats => {
+    stats[opName] = (stats[opName] || 0) + 1;
+    stats['_total'] = (stats['_total'] || 0) + 1;
+    saveStats(stats);
+    updateStatsBadge();
+  });
 }
 function updateStatsBadge() {
-  const stats = getStats();
-  const total = stats['_total'] || 0;
-  const btn = document.getElementById('statsBtn');
-  if (btn) btn.textContent = total > 0 ? `📊 ${total}` : '📊 统计';
+  getStats().then(stats => {
+    const total = stats['_total'] || 0;
+    const btn = document.getElementById('statsBtn');
+    if (btn) btn.textContent = total > 0 ? `📊 ${total}` : '📊 统计';
+  });
 }
-function showStats() {
-  const stats = getStats();
+async function showStats() {
+  const stats = await getStats();
   const container = document.getElementById('statsContent');
   const opLabels = {
     'merge-detail': '多表合并 · 明细合并',
@@ -560,7 +598,8 @@ function showStats() {
   if (!html) {
     html = '<div class="stat-empty">暂无统计数据</div>';
   } else {
-    html += `<div class="stat-total-row"><span class="stat-label">合计</span><span class="stat-total">${total} 次</span></div>`;
+    const modeTag = _statsMode === 'shared' ? '<div class="stat-mode-tag">🌐 共享模式</div>' : '';
+    html = modeTag + html + `<div class="stat-total-row"><span class="stat-label">合计</span><span class="stat-total">${total} 次</span></div>`;
   }
   container.innerHTML = html;
   document.getElementById('statsModal').classList.add('show');
@@ -2431,8 +2470,8 @@ document.getElementById('statsModal').addEventListener('click', (e) => {
   if (e.target === e.currentTarget) document.getElementById('statsModal').classList.remove('show');
 });
 
-// Init badge
-updateStatsBadge();
+// Init badge & detect stats mode
+detectStatsMode().then(() => updateStatsBadge());
 
 // ============================================================
 // INIT
