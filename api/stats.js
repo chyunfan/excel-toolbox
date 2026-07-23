@@ -1,5 +1,7 @@
 // api/stats.js — Vercel Serverless Function (Node.js)
 // 统计存储改用 Supabase 数据库（键值表 + 原子自增 RPC）
+// 使用 Supabase REST API（纯 fetch，零依赖，避免 npm 包加载失败）
+//
 // 环境变量：
 //   SUPABASE_URL         — 例如 https://xxxx.supabase.co
 //   SUPABASE_SERVICE_KEY — service_role key（仅服务端使用，切勿暴露到浏览器）
@@ -17,13 +19,19 @@
 //     on conflict (key) do update set value = public.stats.value + p_amount, updated_at = now();
 //   $$;
 
-import { createClient } from '@supabase/supabase-js';
-
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
+function headers() {
+  return {
+    'apikey': SUPABASE_KEY,
+    'Authorization': `Bearer ${SUPABASE_KEY}`,
+    'Content-Type': 'application/json',
+  };
+}
+
 export default async function handler(req, res) {
-  // CORS（同源其实不需要，但保留以防子域/协议差异）
+  // CORS
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -34,18 +42,20 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: '服务器未配置 SUPABASE_URL 或 SUPABASE_SERVICE_KEY' });
   }
 
-  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
   try {
     if (req.method === 'GET') {
-      const { data, error } = await supabase
-        .from('stats')
-        .select('key, value');
-      if (error) return res.status(500).json({ error: error.message });
+      // 读取整张统计表
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/stats?select=key,value`, {
+        method: 'GET',
+        headers: headers(),
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        return res.status(500).json({ error: `Supabase 查询失败: ${r.status} ${txt}` });
+      }
+      const data = await r.json();
       const map = {};
-      (data || []).forEach((r) => { map[r.key] = r.value; });
+      (data || []).forEach((row) => { map[row.key] = row.value; });
       return res.status(200).json(map);
     }
 
@@ -54,11 +64,28 @@ export default async function handler(req, res) {
       const op = body && body.op;
       if (!op) return res.status(400).json({ error: '缺少 op 参数' });
 
-      // 原子自增：该操作计数 +1，合计 _total +1
-      const { error: e1 } = await supabase.rpc('increment_stat', { p_key: op, p_amount: 1 });
-      const { error: e2 } = await supabase.rpc('increment_stat', { p_key: '_total', p_amount: 1 });
-      if (e1) return res.status(500).json({ error: e1.message });
-      if (e2) return res.status(500).json({ error: e2.message });
+      // 原子自增：操作计数 +1，合计 _total +1
+      const rpcUrl = `${SUPABASE_URL}/rest/v1/rpc/increment_stat`;
+      const opt = {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ p_key: op, p_amount: 1 }),
+      };
+      const r1 = await fetch(rpcUrl, opt);
+      if (!r1.ok) {
+        const txt = await r1.text();
+        return res.status(500).json({ error: `increment(${op}) 失败: ${r1.status} ${txt}` });
+      }
+      const opt2 = {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ p_key: '_total', p_amount: 1 }),
+      };
+      const r2 = await fetch(rpcUrl, opt2);
+      if (!r2.ok) {
+        const txt = await r2.text();
+        return res.status(500).json({ error: `increment(_total) 失败: ${r2.status} ${txt}` });
+      }
       return res.status(200).json({ ok: true });
     }
 
