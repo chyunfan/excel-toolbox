@@ -523,12 +523,24 @@ const STATS_KEY = 'excelToolboxStats';
 let _statsCache = null;
 let _statsMode = 'unknown';
 
+// 带超时的 fetch：任何情况下都不会永久挂起（默认 3 秒）
+async function fetchStats(url, options, timeoutMs = 3000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function detectStatsMode() {
   if (location.protocol === 'file:') { _statsMode = 'local'; return 'local'; }
   try {
-    const r = await fetch(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    const r = await fetchStats(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
     if (r.ok) { _statsMode = 'shared'; return 'shared'; }
   } catch (e) {}
+  // 网络错误 / 超时 / 接口报错 → 一律降级为本地模式，绝不影响主功能
   _statsMode = 'local';
   return 'local';
 }
@@ -539,21 +551,24 @@ async function getStats() {
     try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
   }
   try {
-    const r = await fetch(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    const r = await fetchStats(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
     if (r.ok) { const d = await r.json(); _statsCache = d; return JSON.parse(JSON.stringify(d)); }
   } catch (e) {}
+  // 服务端不可用 → 退回本地存储
   try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
 }
 
-async function saveStats(stats) {
+async function saveStats(stats, opName) {
   _statsCache = JSON.parse(JSON.stringify(stats));
   try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
-  if (_statsMode === 'shared') {
+  if (_statsMode === 'shared' && opName) {
+    // 增量上报：只告诉服务端"哪个操作 +1"，由数据库原子自增，避免并发覆盖
+    // 写库失败（网络/数据库挂了）静默忽略，本地计数已更新，主功能不受影响
     try {
-      await fetch(STATS_API, {
+      await fetchStats(STATS_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(stats),
+        body: JSON.stringify({ op: opName }),
       });
     } catch (e) {}
   }
@@ -561,18 +576,20 @@ async function saveStats(stats) {
 
 function recordUsage(opName) {
   getStats().then(stats => {
+    stats = (stats && typeof stats === 'object') ? stats : {};
     stats[opName] = (stats[opName] || 0) + 1;
     stats['_total'] = (stats['_total'] || 0) + 1;
-    saveStats(stats);
+    saveStats(stats, opName);
     updateStatsBadge();
-  });
+  }).catch(() => {});  // 统计异常绝不冒泡影响主流程
 }
 function updateStatsBadge() {
   getStats().then(stats => {
-    const total = stats['_total'] || 0;
+    const s = (stats && typeof stats === 'object') ? stats : {};
+    const total = s['_total'] || 0;
     const btn = document.getElementById('statsBtn');
     if (btn) btn.textContent = total > 0 ? `📊 ${total}` : '📊 统计';
-  });
+  }).catch(() => {});
 }
 async function showStats() {
   const stats = await getStats();

@@ -1,77 +1,65 @@
-// api/stats.js — Vercel Serverless Function
-// 使用 GitHub API 持久化统计数据（项目在 GitHub 上，无需额外数据库）
+// api/stats.js — Vercel Serverless Function (Node.js)
+// 统计存储改用 Supabase 数据库（键值表 + 原子自增 RPC）
 // 环境变量：
-//   GITHUB_TOKEN  — GitHub Personal Access Token（需 repo 权限）
-//   GITHUB_REPO   — 格式 "owner/repo"
-//   GITHUB_STATS_PATH — 统计文件路径，默认 "stats.json"（仓库内路径）
+//   SUPABASE_URL         — 例如 https://xxxx.supabase.co
+//   SUPABASE_SERVICE_KEY — service_role key（仅服务端使用，切勿暴露到浏览器）
+//
+// 数据库需先执行：
+//   create table if not exists public.stats (
+//     key text primary key,
+//     value bigint not null default 0,
+//     updated_at timestamptz not null default now()
+//   );
+//   create or replace function public.increment_stat(p_key text, p_amount int default 1)
+//   returns void language sql as $$
+//     insert into public.stats (key, value, updated_at)
+//     values (p_key, p_amount, now())
+//     on conflict (key) do update set value = public.stats.value + p_amount, updated_at = now();
+//   $$;
 
-const TOKEN = process.env.GITHUB_TOKEN;
-const REPO = process.env.GITHUB_REPO;
-const PATH = process.env.GITHUB_STATS_PATH || 'stats.json';
+import { createClient } from '@supabase/supabase-js';
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 export default async function handler(req, res) {
-  // CORS
+  // CORS（同源其实不需要，但保留以防子域/协议差异）
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  if (!TOKEN || !REPO) {
-    return res.status(500).json({ error: '服务器未配置 GITHUB_TOKEN 或 GITHUB_REPO' });
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    return res.status(500).json({ error: '服务器未配置 SUPABASE_URL 或 SUPABASE_SERVICE_KEY' });
   }
 
-  const apiUrl = `https://api.github.com/repos/${REPO}/contents/${PATH}`;
-  const headers = {
-    Authorization: `token ${TOKEN}`,
-    Accept: 'application/vnd.github.v3+json',
-    'User-Agent': 'excel-toolbox-stats',
-  };
+  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
   try {
     if (req.method === 'GET') {
-      const r = await fetch(apiUrl, { headers });
-      if (r.status === 404) return res.status(200).json({});
-      if (!r.ok) return res.status(r.status).json({ error: '读取失败' });
-      const data = await r.json();
-      const stats = JSON.parse(Buffer.from(data.content, 'base64').toString('utf-8'));
-      return res.status(200).json(stats);
+      const { data, error } = await supabase
+        .from('stats')
+        .select('key, value');
+      if (error) return res.status(500).json({ error: error.message });
+      const map = {};
+      (data || []).forEach((r) => { map[r.key] = r.value; });
+      return res.status(200).json(map);
     }
 
     if (req.method === 'POST') {
-      // 读取现有数据以获取 SHA（GitHub 更新需要）
-      let sha = null;
-      const getR = await fetch(apiUrl, { headers });
-      if (getR.ok) {
-        sha = (await getR.json()).sha;
-      } else if (getR.status !== 404) {
-        return res.status(getR.status).json({ error: '读取失败' });
-      }
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const op = body && body.op;
+      if (!op) return res.status(400).json({ error: '缺少 op 参数' });
 
-      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-      const content = Buffer.from(JSON.stringify(body, null, 2)).toString('base64');
-
-      // 带重试（处理并发写冲突）
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const putR = await fetch(apiUrl, {
-          method: 'PUT',
-          headers: { ...headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: 'update excel-toolbox stats',
-            content,
-            sha: sha || undefined,
-          }),
-        });
-        if (putR.ok) return res.status(200).json({ ok: true });
-        if (putR.status === 409) {
-          // 冲突：重新获取 SHA 后重试
-          const retry = await fetch(apiUrl, { headers });
-          if (retry.ok) sha = (await retry.json()).sha;
-          continue;
-        }
-        return res.status(putR.status).json({ error: '写入失败' });
-      }
-      return res.status(409).json({ error: '并发写冲突，请重试' });
+      // 原子自增：该操作计数 +1，合计 _total +1
+      const { error: e1 } = await supabase.rpc('increment_stat', { p_key: op, p_amount: 1 });
+      const { error: e2 } = await supabase.rpc('increment_stat', { p_key: '_total', p_amount: 1 });
+      if (e1) return res.status(500).json({ error: e1.message });
+      if (e2) return res.status(500).json({ error: e2.message });
+      return res.status(200).json({ ok: true });
     }
 
     return res.status(405).json({ error: 'Method not allowed' });
