@@ -1,0 +1,2499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Excel 批量处理工具箱</title>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/FileSaver.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/exceljs.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --primary: #534AB7;
+  --primary-light: #EEEDFE;
+  --primary-dark: #3C3489;
+  --success: #3B6D11;
+  --success-light: #EAF3DE;
+  --warning: #854F0B;
+  --warning-light: #FAEEDA;
+  --info: #185FA5;
+  --info-light: #E6F1FB;
+  --gray-50: #F9FAFB;
+  --gray-100: #F1EFE8;
+  --gray-200: #D3D1C7;
+  --gray-400: #888780;
+  --gray-600: #5F5E5A;
+  --gray-800: #444441;
+  --border: 0.5px solid #D3D1C7;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+body {
+  font-family: var(--font);
+  background: #f5f5f7;
+  color: #2C2C2A;
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.5;
+}
+/* ===== Layout ===== */
+.app-header {
+  background: #fff;
+  border-bottom: var(--border);
+  padding: 12px 32px;
+  display: flex; align-items: center; gap: 12px;
+  position: sticky; top: 0; z-index: 100;
+}
+.app-header .home-btn {
+  display: flex; align-items: center; gap: 8px;
+  cursor: pointer; border: none; background: none;
+  padding: 6px 12px 6px 0; border-radius: 6px;
+  font-family: var(--font); font-size: 14px;
+  color: var(--gray-800); transition: all 0.15s;
+}
+.app-header .home-btn:hover {
+  color: var(--primary-dark);
+}
+.app-header .home-btn .home-icon {
+  width: 28px; height: 28px; border-radius: 6px;
+  background: var(--primary-light); color: var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px;
+}
+.app-header .brand-text {
+  font-size: 16px; font-weight: 600;
+  color: var(--primary-dark); margin: 0;
+}
+.app-header .badge {
+  font-size: 11px; color: var(--gray-400);
+  background: var(--gray-100);
+  padding: 2px 10px; border-radius: 20px;
+}
+.app-header .stats-btn {
+  margin-left: auto; flex-shrink: 0;
+  padding: 5px 12px; border: var(--border); border-radius: 6px;
+  background: none; cursor: pointer; font-size: 12px; font-family: var(--font);
+  color: var(--gray-600); display: flex; align-items: center; gap: 5px;
+  transition: all 0.15s;
+}
+.app-header .stats-btn:hover {
+  background: var(--gray-50); color: var(--gray-800);
+}
+/* ===== Stats Modal ===== */
+.modal-overlay {
+  display: none; position: fixed; z-index: 500;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.25);
+}
+.modal-overlay.show { display: flex; align-items: center; justify-content: center; }
+.modal-box {
+  background: #fff; border-radius: 12px; border: 0.5px solid #D3D1C7;
+  padding: 24px 28px; width: 420px; max-width: 90vw;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+}
+.modal-box h2 { font-size: 15px; font-weight: 500; margin-bottom: 16px; color: var(--gray-800); }
+.modal-box .stat-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0; font-size: 13px; border-bottom: 0.5px solid #F1EFE8;
+}
+.modal-box .stat-row:last-child { border-bottom: none; }
+.modal-box .stat-label { color: var(--gray-600); }
+.modal-box .stat-count { font-weight: 500; color: var(--primary-dark); font-size: 15px; }
+.modal-box .stat-total { font-weight: 600; color: var(--primary-dark); font-size: 15px; }
+.modal-box .stat-empty { color: var(--gray-400); font-size: 13px; text-align: center; padding: 16px 0; }
+.modal-box .stat-mode-tag { color: var(--primary); font-size: 12px; text-align: center; padding: 6px 0 10px; }
+.modal-box .modal-footer { margin-top: 16px; padding-top: 12px; border-top: 0.5px solid #D3D1C7; display: flex; gap: 8px; justify-content: flex-end; }
+.modal-box .modal-footer .btn { padding: 6px 16px; font-size: 12px; }
+.modal-box .modal-total-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 0 4px; font-size: 13px; margin-top: 4px; border-top: 1px solid var(--gray-200);
+}
+.container { max-width: 1200px; margin: 0 auto; padding: 24px 20px 60px; }
+
+/* ===== Steps Indicator ===== */
+.steps-bar {
+  display: flex; align-items: center; gap: 0;
+  background: #fff;
+  border-radius: var(--radius-lg);
+  border: var(--border);
+  padding: 16px 24px;
+  margin-bottom: 24px;
+}
+.step-item {
+  display: flex; align-items: center; gap: 10px; flex: 1;
+}
+.step-num {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 500;
+  background: var(--gray-100); color: var(--gray-400);
+  flex-shrink: 0;
+}
+.step-num.active { background: var(--primary); color: #fff; }
+.step-num.done { background: var(--success); color: #fff; }
+.step-label { font-size: 13px; color: var(--gray-400); }
+.step-label.active { color: var(--primary-dark); font-weight: 500; }
+.step-label.done { color: var(--success); font-weight: 500; }
+.step-arrow { color: var(--gray-200); font-size: 16px; margin: 0 8px; }
+
+/* ===== Cards ===== */
+.card {
+  background: #fff;
+  border-radius: var(--radius-lg);
+  border: var(--border);
+  padding: 20px 24px;
+  margin-bottom: 16px;
+}
+.card-title {
+  font-size: 15px; font-weight: 500; margin-bottom: 16px;
+  color: var(--gray-800);
+}
+
+/* ===== File Upload ===== */
+.upload-zone {
+  border: 2px dashed var(--gray-200);
+  border-radius: var(--radius-lg);
+  padding: 40px 20px; text-align: center;
+  cursor: pointer; transition: all 0.2s;
+  background: var(--gray-50);
+}
+.upload-zone:hover, .upload-zone.dragover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+.upload-zone .icon { font-size: 36px; color: var(--gray-400); margin-bottom: 8px; }
+.upload-zone .text { color: var(--gray-600); margin-bottom: 4px; }
+.upload-zone .hint { font-size: 12px; color: var(--gray-400); }
+.upload-zone input[type="file"] { display: none; }
+.file-list { margin-top: 16px; }
+.file-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--gray-50);
+  border-radius: var(--radius); border: var(--border);
+  margin-bottom: 6px; font-size: 13px;
+}
+.file-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .size { color: var(--gray-400); font-size: 12px; flex-shrink: 0; }
+.file-item .ext { 
+  background: var(--info-light); color: var(--info);
+  padding: 1px 8px; border-radius: 4px; font-size: 11px; font-weight: 500;
+}
+.file-item .remove-btn {
+  cursor: pointer; color: #E24B4A; font-size: 16px; line-height: 1;
+  background: none; border: none; padding: 2px 6px;
+}
+
+/* ===== Operation Selection ===== */
+.op-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px; margin-bottom: 16px;
+}
+.op-card {
+  border: var(--border); border-radius: var(--radius-lg);
+  padding: 16px; cursor: pointer; transition: all 0.15s;
+  background: #fff;
+}
+.op-card:hover { border-color: var(--primary); }
+.op-card.selected {
+  border-color: var(--primary); border-width: 2px;
+  background: var(--primary-light);
+}
+.op-card .op-icon { font-size: 24px; margin-bottom: 6px; }
+.op-card .op-name { font-weight: 500; font-size: 14px; margin-bottom: 4px; }
+.op-card .op-desc { font-size: 12px; color: var(--gray-400); }
+
+/* ===== Sub-operation tabs ===== */
+.sub-op-bar {
+  display: flex; gap: 4px; margin-bottom: 16px;
+  background: var(--gray-100); padding: 4px;
+  border-radius: var(--radius);
+}
+.sub-op-btn {
+  padding: 6px 16px; border: none; background: transparent;
+  border-radius: 6px; cursor: pointer; font-size: 13px;
+  color: var(--gray-600); transition: all 0.15s;
+}
+.sub-op-btn:hover { color: var(--gray-800); }
+.sub-op-btn.active { background: #fff; color: var(--primary-dark); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+/* ===== Forms ===== */
+.form-group { margin-bottom: 14px; }
+.form-group label {
+  display: block; font-size: 13px; font-weight: 500;
+  color: var(--gray-800); margin-bottom: 6px;
+}
+.form-group .hint {
+  font-size: 12px; color: var(--gray-400); margin-top: 4px;
+}
+select, input[type="text"], input[type="number"] {
+  width: 100%; padding: 8px 12px;
+  border: var(--border); border-radius: var(--radius);
+  font-size: 13px; font-family: var(--font);
+  background: #fff; outline: none;
+}
+select:focus, input:focus { border-color: var(--primary); }
+.form-row { display: flex; gap: 12px; }
+.form-row .form-group { flex: 1; }
+.checkbox-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.checkbox-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px; background: var(--gray-50);
+  border-radius: 6px; border: var(--border);
+  font-size: 13px; cursor: pointer;
+}
+.checkbox-item input[type="checkbox"] { accent-color: var(--primary); }
+
+/* ===== Preview ===== */
+.preview-wrap {
+  overflow-x: auto; max-height: 350px; overflow-y: auto;
+  border: var(--border); border-radius: var(--radius);
+}
+.preview-wrap table {
+  width: 100%; border-collapse: collapse; font-size: 12px;
+  white-space: nowrap;
+}
+.preview-wrap th {
+  background: var(--gray-100); padding: 6px 10px;
+  text-align: left; font-weight: 500; border-bottom: 1px solid var(--gray-200);
+  position: sticky; top: 0;
+}
+.preview-wrap td {
+  padding: 5px 10px; border-bottom: var(--border);
+}
+.preview-wrap tr:hover { background: var(--gray-50); }
+.preview-info {
+  font-size: 12px; color: var(--gray-400); margin-bottom: 8px;
+}
+
+/* ===== Buttons ===== */
+.btn {
+  padding: 8px 20px; border: var(--border); border-radius: var(--radius);
+  font-size: 13px; font-family: var(--font); cursor: pointer;
+  background: #fff; color: var(--gray-800); transition: all 0.15s;
+}
+.btn:hover { background: var(--gray-50); }
+.btn-primary {
+  background: var(--primary); color: #fff; border: none;
+}
+.btn-primary:hover { background: var(--primary-dark); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-success {
+  background: var(--success); color: #fff; border: none;
+}
+.btn-success:hover { background: #2d550a; }
+.btn-success:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-bar {
+  display: flex; gap: 10px; align-items: center;
+  margin-top: 16px; padding-top: 16px;
+  border-top: var(--border);
+}
+.btn-bar .status-text {
+  font-size: 12px; color: var(--gray-400); flex: 1;
+}
+
+/* ===== Progress ===== */
+.progress-wrap {
+  margin-top: 12px; display: none;
+}
+.progress-bar-outer {
+  width: 100%; height: 6px; background: var(--gray-100);
+  border-radius: 3px; overflow: hidden;
+}
+.progress-bar-inner {
+  height: 100%; background: var(--primary);
+  border-radius: 3px; width: 0%; transition: width 0.3s;
+}
+.progress-text { font-size: 12px; color: var(--gray-400); margin-top: 4px; text-align: right; }
+
+/* ===== Results ===== */
+.result-area { margin-top: 16px; }
+.result-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; background: var(--success-light);
+  border-radius: var(--radius); border: 1px solid #C0DD97;
+  margin-bottom: 8px; font-size: 13px;
+}
+.result-item .dl-btn {
+  margin-left: auto; flex-shrink: 0;
+}
+
+/* ===== Sub-option panels ===== */
+.sub-panel { display: none; }
+.sub-panel.active { display: block; }
+
+/* ===== Template Mapping ===== */
+.map-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 8px; margin-top: 8px;
+}
+.map-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; background: var(--gray-50);
+  border-radius: 6px; font-size: 13px;
+}
+.map-row .col-name { font-weight: 500; flex: 1; }
+.map-row .arrow { color: var(--gray-400); }
+.map-row .placeholder { color: var(--warning); }
+
+/* ===== Responsive ===== */
+@media (max-width: 768px) {
+  .container { padding: 12px; }
+  .app-header { padding: 12px 16px; }
+  .steps-bar { flex-direction: column; gap: 8px; align-items: flex-start; }
+  .step-arrow { transform: rotate(90deg); }
+  .op-grid { grid-template-columns: 1fr; }
+  .form-row { flex-direction: column; }
+}
+
+/* ===== Template upload sub-zone ===== */
+.upload-zone-sm {
+  border: 1.5px dashed var(--gray-200);
+  border-radius: var(--radius);
+  padding: 20px; text-align: center; cursor: pointer;
+  background: var(--gray-50); transition: all 0.2s;
+}
+.upload-zone-sm:hover { border-color: var(--warning); background: var(--warning-light); }
+.upload-zone-sm .icon { font-size: 24px; color: var(--gray-400); margin-bottom: 4px; }
+.upload-zone-sm .text { font-size: 13px; color: var(--gray-600); }
+.upload-zone-sm input[type="file"] { display: none; }
+.template-info { font-size: 12px; color: var(--success); margin-top: 6px; }
+
+/* ===== Column picker ===== */
+.column-picker {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.col-chip {
+  padding: 3px 10px; border-radius: 12px;
+  background: var(--gray-100); border: var(--border);
+  font-size: 12px; cursor: pointer; transition: all 0.15s;
+}
+.col-chip.selected {
+  background: var(--info-light); border-color: var(--info);
+  color: var(--info);
+}
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <button class="home-btn" id="homeBtn" title="回到首页，重新开始">
+    <span class="home-icon">🏠</span>
+    <span class="brand-text">Excel 批量处理工具箱</span>
+  </button>
+  <span class="badge">纯前端 · 数据不上传</span>
+  <button class="stats-btn" id="statsBtn" title="查看使用统计">📊 统计</button>
+</div>
+
+<!-- ===== Stats Modal ===== -->
+<div class="modal-overlay" id="statsModal">
+  <div class="modal-box">
+    <h2>操作统计</h2>
+    <div id="statsContent"><div class="stat-empty">暂无统计数据</div></div>
+      <div class="modal-footer">
+        <button class="btn" id="statsCloseBtn">关闭</button>
+      </div>
+  </div>
+</div>
+
+<div class="container">
+
+<!-- ======== Steps Bar ======== -->
+<div class="steps-bar" id="stepsBar">
+  <div class="step-item"><div class="step-num active" id="step1Num">1</div><div class="step-label active" id="step1Label">选择文件</div></div>
+  <div class="step-arrow">→</div>
+  <div class="step-item"><div class="step-num" id="step2Num">2</div><div class="step-label" id="step2Label">选择操作</div></div>
+  <div class="step-arrow">→</div>
+  <div class="step-item"><div class="step-num" id="step3Num">3</div><div class="step-label" id="step3Label">配置参数</div></div>
+  <div class="step-arrow">→</div>
+  <div class="step-item"><div class="step-num" id="step4Num">4</div><div class="step-label" id="step4Label">预览与执行</div></div>
+</div>
+
+<!-- ======== Step 1: File Selection ======== -->
+<div class="card" id="step1Card">
+  <div class="card-title">选择 Excel 文件或文件夹</div>
+  <div class="upload-zone" id="uploadZone">
+    <div class="icon" id="dropIcon">📁</div>
+    <div class="text" id="dropText">将文件或文件夹拖拽到此处</div>
+    <div class="hint">支持 .xlsx / .xls</div>
+    <div style="margin-top:14px;display:flex;gap:10px;justify-content:center">
+      <button type="button" class="btn" id="pickFilesBtn" style="display:inline-flex;align-items:center;gap:6px;padding:8px 18px">📄 选择 Excel 文件</button>
+      <button type="button" class="btn" id="pickFolderBtn" style="display:inline-flex;align-items:center;gap:6px;padding:8px 18px">📂 选择整个文件夹</button>
+    </div>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls" multiple style="display:none">
+    <input type="file" id="folderInput" webkitdirectory multiple style="display:none">
+  </div>
+  <div class="file-list" id="fileList"></div>
+  <div class="btn-bar">
+    <span class="status-text" id="fileStatus">尚未选择文件</span>
+    <button class="btn btn-primary" id="toStep2Btn" disabled>下一步：选择操作</button>
+  </div>
+</div>
+
+<!-- ======== Step 2: Operation Selection ======== -->
+<div class="card" id="step2Card" style="display:none">
+  <div class="card-title">选择操作类型</div>
+  <div class="op-grid" id="opGrid">
+    <div class="op-card" data-op="merge">
+      <div class="op-icon">🔗</div>
+      <div class="op-name">多表合并</div>
+      <div class="op-desc">多个文件或 Sheet 合并在一起</div>
+    </div>
+    <div class="op-card" data-op="split">
+      <div class="op-icon">✂️</div>
+      <div class="op-name">单表拆分</div>
+      <div class="op-desc">一张表拆成多份文件或 Sheet</div>
+    </div>
+    <div class="op-card" data-op="extract">
+      <div class="op-icon">📋</div>
+      <div class="op-name">工作表提取</div>
+      <div class="op-desc">从多个文件中抽取指定 Sheet</div>
+    </div>
+    <div class="op-card" data-op="convert">
+      <div class="op-icon">🔄</div>
+      <div class="op-name">格式转换</div>
+      <div class="op-desc">Excel 转 CSV / JSON</div>
+    </div>
+  </div>
+  <div class="btn-bar">
+    <button class="btn" id="backToStep1Btn">上一步</button>
+    <span class="status-text" id="opStatus">请选择操作类型</span>
+    <button class="btn btn-primary" id="toStep3Btn" disabled>下一步：配置参数</button>
+  </div>
+</div>
+
+<!-- ======== Step 3: Parameter Config ======== -->
+<div class="card" id="step3Card" style="display:none">
+  <div class="card-title">配置参数</div>
+
+  <!-- === Sub-op tabs === -->
+  <div class="sub-op-bar" id="subOpBar"></div>
+  <div id="subOpPanels"></div>
+
+  <div class="btn-bar">
+    <button class="btn" id="backToStep2Btn">上一步</button>
+    <span class="status-text" id="configStatus">请完成参数配置</span>
+    <button class="btn btn-primary" id="toStep4Btn" disabled>下一步：预览</button>
+  </div>
+</div>
+
+<!-- ======== Step 4: Preview & Execute ======== -->
+<div class="card" id="step4Card" style="display:none">
+  <div class="card-title">预览与执行</div>
+  <div class="preview-info" id="previewInfo">请点击下方按钮处理数据</div>
+  <div class="preview-wrap" id="previewWrap">
+    <table><thead><tr><th style="color:var(--gray-400);font-weight:400">暂无预览数据</th></tr></thead></table>
+  </div>
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar-outer"><div class="progress-bar-inner" id="progressBar"></div></div>
+    <div class="progress-text" id="progressText"></div>
+  </div>
+  <div class="result-area" id="resultArea"></div>
+  <div class="btn-bar">
+    <button class="btn" id="backToStep3Btn">上一步</button>
+    <span class="status-text" id="execStatus">准备就绪</span>
+    <button class="btn btn-success" id="executeBtn">▶ 执行处理</button>
+  </div>
+</div>
+
+</div><!-- /container -->
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+const state = {
+  files: [],           // Array of {file, name, ext, size}
+  operation: null,     // 'merge' | 'split' | 'extract' | 'convert'
+  subOp: null,         // sub-operation type
+  config: {},          // operation-specific config
+  templateFile: null,  // for print template split
+  parsedCache: {},     // file.name -> workbook JSON
+};
+
+// ===== Usage Stats (shared via server API, fallback localStorage) =====
+const STATS_API = (() => {
+  const base = location.pathname.substring(0, location.pathname.lastIndexOf('/') + 1);
+  return base + 'api/stats';
+})();
+const STATS_KEY = 'excelToolboxStats';
+let _statsCache = null;
+let _statsMode = 'unknown';
+
+// 带超时的 fetch：任何情况下都不会永久挂起（默认 3 秒）
+async function fetchStats(url, options, timeoutMs = 3000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function detectStatsMode() {
+  if (location.protocol === 'file:') { _statsMode = 'local'; return 'local'; }
+  try {
+    const r = await fetchStats(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    if (r.ok) { _statsMode = 'shared'; return 'shared'; }
+  } catch (e) {}
+  // 网络错误 / 超时 / 接口报错 → 一律降级为本地模式，绝不影响主功能
+  _statsMode = 'local';
+  return 'local';
+}
+
+async function getStats() {
+  if (_statsCache) return JSON.parse(JSON.stringify(_statsCache));
+  if (_statsMode === 'local' || location.protocol === 'file:') {
+    try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
+  }
+  try {
+    const r = await fetchStats(STATS_API, { method: 'GET', headers: { 'Accept': 'application/json' } });
+    if (r.ok) { const d = await r.json(); _statsCache = d; return JSON.parse(JSON.stringify(d)); }
+  } catch (e) {}
+  // 服务端不可用 → 退回本地存储
+  try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}'); } catch { return {}; }
+}
+
+async function saveStats(stats, opName) {
+  _statsCache = JSON.parse(JSON.stringify(stats));
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+  if (_statsMode === 'shared' && opName) {
+    // 增量上报：只告诉服务端"哪个操作 +1"，由数据库原子自增，避免并发覆盖
+    // 写库失败（网络/数据库挂了）静默忽略，本地计数已更新，主功能不受影响
+    try {
+      await fetchStats(STATS_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op: opName }),
+      });
+    } catch (e) {}
+  }
+}
+
+function recordUsage(opName) {
+  getStats().then(stats => {
+    stats = (stats && typeof stats === 'object') ? stats : {};
+    stats[opName] = (stats[opName] || 0) + 1;
+    stats['_total'] = (stats['_total'] || 0) + 1;
+    saveStats(stats, opName);
+    updateStatsBadge();
+  }).catch(() => {});  // 统计异常绝不冒泡影响主流程
+}
+function updateStatsBadge() {
+  getStats().then(stats => {
+    const s = (stats && typeof stats === 'object') ? stats : {};
+    const total = s['_total'] || 0;
+    const btn = document.getElementById('statsBtn');
+    if (btn) btn.textContent = total > 0 ? `📊 ${total}` : '📊 统计';
+  }).catch(() => {});
+}
+async function showStats() {
+  const stats = await getStats();
+  const container = document.getElementById('statsContent');
+  const opLabels = {
+    'merge-detail': '多表合并 · 明细合并',
+    'merge-sum': '多表合并 · 数据合计',
+    'split-rows': '单表拆分 · 按行/列拆分',
+    'split-template': '单表拆分 · 拆分至打印模板',
+    'extract-sheets': '工作表提取',
+    'convert-csv': '格式转换 · 转 CSV',
+    'convert-json': '格式转换 · 转 JSON',
+  };
+  const total = stats['_total'] || 0;
+  const opNames = Object.keys(opLabels);
+  let html = '';
+  opNames.forEach(key => {
+    const count = stats[key] || 0;
+    if (count > 0) {
+      html += `<div class="stat-row"><span class="stat-label">${opLabels[key]}</span><span class="stat-count">${count} 次</span></div>`;
+    }
+  });
+  if (!html) {
+    html = '<div class="stat-empty">暂无统计数据</div>';
+  } else {
+    const modeTag = _statsMode === 'shared' ? '<div class="stat-mode-tag">🌐 共享模式</div>' : '';
+    html = modeTag + html + `<div class="stat-total-row"><span class="stat-label">合计</span><span class="stat-total">${total} 次</span></div>`;
+  }
+  container.innerHTML = html;
+  document.getElementById('statsModal').classList.add('show');
+}
+
+// ============================================================
+// CORE UTILITIES
+// ============================================================
+function parseExcel(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, { type: 'array', cellDates: true });
+        resolve(wb);
+      } catch (err) { reject(err); }
+    };
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function sheetToAoa(wb, sheetName) {
+  const sheet = wb.Sheets[sheetName];
+  if (!sheet) return [];
+  const json = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  return json;
+}
+
+function sheetToObjects(wb, sheetName) {
+  const sheet = wb.Sheets[sheetName];
+  if (!sheet) return [];
+  return XLSX.utils.sheet_to_json(sheet, { defval: '' });
+}
+
+function objectsToSheet(data, header) {
+  const wsData = header ? [header, ...data.map(r => header.map(h => r[h] ?? ''))] : [];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  return ws;
+}
+
+function aoaToSheet(data) {
+  return XLSX.utils.aoa_to_sheet(data);
+}
+
+function downloadWorkbook(wb, filename) {
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbout], { type: 'application/octet-stream' });
+  saveAs(blob, filename);
+}
+
+function downloadCSV(aoa, filename) {
+  const ws = aoaToSheet(aoa);
+  const csv = XLSX.utils.sheet_to_csv(ws);
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+  saveAs(blob, filename);
+}
+
+function downloadJSON(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  saveAs(blob, filename);
+}
+
+function wbToArrayBuffer(wb) {
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + 'B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + 'KB';
+  return (bytes/1024/1024).toFixed(1) + 'MB';
+}
+
+// ============================================================
+// STEP 1: FILE SELECTION
+// ============================================================
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+const fileListEl = document.getElementById('fileList');
+const fileStatus = document.getElementById('fileStatus');
+const toStep2Btn = document.getElementById('toStep2Btn');
+
+// ===== File/Folder selection: click handlers =====
+document.getElementById('pickFilesBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  fileInput.click();
+});
+document.getElementById('pickFolderBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  folderInput.click();
+});
+uploadZone.addEventListener('click', e => {
+  // Ignore clicks on the two buttons (they have their own handlers)
+  if (e.target.closest('button')) return;
+  fileInput.click();
+});
+
+// ===== Drag and drop: handles both files and folders =====
+uploadZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  uploadZone.classList.add('dragover');
+});
+uploadZone.addEventListener('dragleave', () => {
+  uploadZone.classList.remove('dragover');
+});
+uploadZone.addEventListener('drop', async e => {
+  e.preventDefault();
+  uploadZone.classList.remove('dragover');
+  await handleDrop(e.dataTransfer);
+});
+
+async function handleDrop(dt) {
+  let allFiles = [];
+
+  // Strategy 1: webkitGetAsEntry (works on http/https, supports folders)
+  if (dt.items && dt.items.length > 0) {
+    const items = Array.from(dt.items);
+    let hasEntry = false;
+    const promises = items.map(item => {
+      const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+      if (entry) hasEntry = true;
+      return entry ? entryToFiles(entry) : (item.getAsFile ? Promise.resolve([item.getAsFile()]) : Promise.resolve([]));
+    });
+    const results = await Promise.all(promises);
+    for (const files of results) allFiles.push(...files);
+
+    // If webkitGetAsEntry worked, we got our files
+    if (hasEntry) {
+      return finishDrop(allFiles);
+    }
+  }
+
+  // Strategy 2: dataTransfer.files (fallback, may contain flattened folder contents)
+  if (dt.files && dt.files.length > 0) {
+    allFiles = Array.from(dt.files);
+    return finishDrop(allFiles);
+  }
+
+  // Nothing worked
+  showToast('⚠️ 无法读取拖拽内容。请使用"选择文件夹"按钮导入文件夹，或拖拽单个 Excel 文件。');
+}
+
+async function entryToFiles(entry) {
+  if (entry.isDirectory) {
+    return await readDirRecursive(entry);
+  } else if (entry.isFile) {
+    return [await new Promise(resolve => entry.file(resolve))];
+  }
+  return [];
+}
+
+async function readDirRecursive(entry) {
+  const results = [];
+  const reader = entry.createReader();
+  // readEntries() must be called repeatedly until empty
+  const allEntries = [];
+  while (true) {
+    const batch = await new Promise(resolve => reader.readEntries(resolve));
+    if (batch.length === 0) break;
+    allEntries.push(...batch);
+  }
+  for (const sub of allEntries) {
+    if (sub.isDirectory) {
+      const subFiles = await readDirRecursive(sub);
+      results.push(...subFiles);
+    } else if (sub.isFile) {
+      const file = await new Promise((resolve, reject) => sub.file(resolve, reject));
+      results.push(file);
+    }
+  }
+  return results;
+}
+
+function finishDrop(files) {
+  const xlsxFiles = files.filter(f => f && /\.xlsx?$/i.test(f.name));
+  if (xlsxFiles.length === 0) {
+    showToast('未检测到 Excel 文件，请拖拽 .xlsx 或 .xls 文件');
+    return;
+  }
+  addFiles(xlsxFiles);
+  const folderNote = xlsxFiles.length < files.length ? `（过滤了 ${files.length - xlsxFiles.length} 个非 Excel 文件）` : '';
+  showToast(`已添加 ${xlsxFiles.length} 个 Excel 文件${folderNote}`);
+}
+
+// File input change handler
+fileInput.addEventListener('change', () => {
+  addFiles(Array.from(fileInput.files));
+  fileInput.value = '';
+});
+
+// Folder input change handler (webkitdirectory)
+folderInput.addEventListener('change', () => {
+  const files = Array.from(folderInput.files).filter(f => /\.xlsx?$/i.test(f.name));
+  if (files.length === 0) {
+    showToast('所选文件夹中没有 Excel 文件');
+  } else {
+    addFiles(files);
+    showToast(`已从文件夹添加 ${files.length} 个 Excel 文件`);
+  }
+  folderInput.value = '';
+});
+
+// ===== Toast notification =====
+function showToast(msg) {
+  const existing = document.getElementById('toastMsg');
+  if (existing) existing.remove();
+  const toast = document.createElement('div');
+  toast.id = 'toastMsg';
+  toast.textContent = msg;
+  toast.style.cssText = `
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    background:#444441; color:#fff; padding:10px 20px; border-radius:8px;
+    font-size:13px; z-index:999; box-shadow:0 4px 12px rgba(0,0,0,0.15);
+    max-width:400px; text-align:center;
+  `;
+  document.body.appendChild(toast);
+  setTimeout(() => { if (toast.parentNode) toast.remove(); }, 3000);
+}
+
+function addFiles(newFiles) {
+  const existingNames = new Set(state.files.map(f => f.name));
+  for (const file of newFiles) {
+    if (!existingNames.has(file.name)) {
+      state.files.push({ file, name: file.name, ext: file.name.match(/\.(\w+)$/)?.[1]?.toUpperCase() || 'XLSX', size: file.size });
+      existingNames.add(file.name);
+    }
+  }
+  renderFileList();
+  updateStep1Status();
+}
+
+function removeFile(name) {
+  state.files = state.files.filter(f => f.name !== name);
+  delete state.parsedCache[name];
+  renderFileList();
+  updateStep1Status();
+}
+
+function renderFileList() {
+  if (state.files.length === 0) {
+    fileListEl.innerHTML = '';
+    return;
+  }
+  fileListEl.innerHTML = state.files.map(f => `
+    <div class="file-item">
+      <span class="ext">${f.ext}</span>
+      <span class="name" title="${f.name}">${f.name}</span>
+      <span class="size">${formatSize(f.size)}</span>
+      <button class="remove-btn" onclick="removeFile('${f.name.replace(/'/g, "\\'")}')">✕</button>
+    </div>
+  `).join('');
+}
+
+function updateStep1Status() {
+  const count = state.files.length;
+  if (count === 0) {
+    fileStatus.textContent = '尚未选择文件';
+    toStep2Btn.disabled = true;
+  } else {
+    fileStatus.textContent = `已选择 ${count} 个文件`;
+    toStep2Btn.disabled = false;
+  }
+}
+
+// ============================================================
+// STEP 2: OPERATION SELECTION
+// ============================================================
+const step1Card = document.getElementById('step1Card');
+const step2Card = document.getElementById('step2Card');
+const step3Card = document.getElementById('step3Card');
+const step4Card = document.getElementById('step4Card');
+const opGrid = document.getElementById('opGrid');
+const opStatus = document.getElementById('opStatus');
+const toStep3Btn = document.getElementById('toStep3Btn');
+const backToStep1Btn = document.getElementById('backToStep1Btn');
+
+function goToStep(n) {
+  step1Card.style.display = n === 1 ? '' : 'none';
+  step2Card.style.display = n === 2 ? '' : 'none';
+  step3Card.style.display = n === 3 ? '' : 'none';
+  step4Card.style.display = n === 4 ? '' : 'none';
+  ['step1Num','step2Num','step3Num','step4Num'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    const lbl = document.getElementById(id.replace('Num','Label'));
+    el.className = 'step-num' + (i+1 < n ? ' done' : i+1 === n ? ' active' : '');
+    lbl.className = 'step-label' + (i+1 < n ? ' done' : i+1 === n ? ' active' : '');
+  });
+}
+
+toStep2Btn.addEventListener('click', () => goToStep(2));
+backToStep1Btn.addEventListener('click', () => goToStep(1));
+
+opGrid.querySelectorAll('.op-card').forEach(card => {
+  card.addEventListener('click', () => {
+    opGrid.querySelectorAll('.op-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    state.operation = card.dataset.op;
+    state.subOp = null;
+    const name = card.querySelector('.op-name').textContent;
+    opStatus.textContent = `已选：${name}`;
+    toStep3Btn.disabled = false;
+  });
+});
+
+toStep3Btn.addEventListener('click', async () => {
+  try {
+    await buildSubOpPanels();
+    goToStep(3);
+  } catch (e) {
+    alert('出错了：' + e.message + '\n\n请刷新页面重试');
+    console.error(e);
+  }
+});
+
+// ============================================================
+// STEP 3: PARAMETER CONFIG
+// ============================================================
+const subOpBar = document.getElementById('subOpBar');
+const subOpPanels = document.getElementById('subOpPanels');
+const configStatus = document.getElementById('configStatus');
+const toStep4Btn = document.getElementById('toStep4Btn');
+const backToStep2Btn = document.getElementById('backToStep2Btn');
+
+backToStep2Btn.addEventListener('click', () => goToStep(2));
+
+const opMeta = {
+  merge: {
+    label: '多表合并',
+    subs: [
+      { id: 'merge-detail', label: '明细合并', desc: '行数据纵向追加拼合' },
+      { id: 'merge-sum', label: '数据合计', desc: '相同模板，数值汇总求和' },
+    ]
+  },
+  split: {
+    label: '单表拆分',
+    subs: [
+      { id: 'split-rows', label: '按行/列拆分', desc: '按列值或行数拆分' },
+      { id: 'split-template', label: '拆分至打印模板', desc: '数据填充到模板' },
+    ]
+  },
+  extract: {
+    label: '工作表提取',
+    subs: [
+      { id: 'extract-sheets', label: '提取 Sheet', desc: '从多文件中抽取 Sheet' },
+    ]
+  },
+  convert: {
+    label: '格式转换',
+    subs: [
+      { id: 'convert-csv', label: '转 CSV', desc: 'Excel 转为 CSV 格式' },
+      { id: 'convert-json', label: '转 JSON', desc: 'Excel 转为 JSON 格式' },
+    ]
+  }
+};
+
+async function buildSubOpPanels() {
+  const meta = opMeta[state.operation];
+  if (!meta) return;
+
+  // Build sub-op tabs
+  subOpBar.innerHTML = meta.subs.map((s, i) =>
+    `<button class="sub-op-btn ${i === 0 ? 'active' : ''}" data-sub="${s.id}">${s.label}</button>`
+  ).join('');
+
+  // Build panels
+  subOpPanels.innerHTML = meta.subs.map((s, i) =>
+    `<div class="sub-panel ${i === 0 ? 'active' : ''}" data-sub="${s.id}">${buildConfigPanel(s.id)}</div>`
+  ).join('');
+
+  // Set first sub as active
+  state.subOp = meta.subs[0].id;
+  bindSubOpTabs();
+  bindConfigEvents();
+  validateConfig();
+}
+
+function bindSubOpTabs() {
+  subOpBar.querySelectorAll('.sub-op-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      subOpBar.querySelectorAll('.sub-op-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.subOp = btn.dataset.sub;
+      subOpPanels.querySelectorAll('.sub-panel').forEach(p => {
+        p.classList.toggle('active', p.dataset.sub === state.subOp);
+      });
+      validateConfig();
+    });
+  });
+}
+
+function buildConfigPanel(subOp) {
+  switch (subOp) {
+    case 'merge-detail': return `
+      <div class="form-group">
+        <label>合并范围</label>
+        <select id="cfg-mergeDetail-scope">
+          <option value="all">所有文件的所有 Sheet</option>
+          <option value="firstSheet">所有文件的第一个 Sheet</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>标题行处理</label>
+        <select id="cfg-mergeDetail-header">
+          <option value="first">保留第一份的标题行</option>
+          <option value="all">每份保留然后跳过</option>
+          <option value="none">不要标题行</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>列名不一时</label>
+        <select id="cfg-mergeDetail-columns">
+          <option value="append">自动追加所有列</option>
+          <option value="common">仅保留共有列</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>来源标记</label>
+        <label style="font-weight:400;font-size:13px;display:flex;align-items:center;gap:6px;margin-top:4px">
+          <input type="checkbox" id="cfg-mergeDetail-sourceTag"> 新增一列标注数据来源（文件名）
+        </label>
+      </div>
+    `;
+    case 'merge-sum': return `
+      <div class="form-group">
+        <label>合并范围</label>
+        <select id="cfg-mergeSum-scope">
+          <option value="all">所有文件的所有 Sheet</option>
+          <option value="firstSheet">所有文件的第一个 Sheet</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>模板基准</label>
+        <p style="font-size:12px;color:var(--gray-600);margin-top:4px">以第一个文件的 Sheet 结构为模板，对文件间相同 Sheet 的数值单元格做汇总</p>
+      </div>
+      <div class="form-group">
+        <label>汇总方式</label>
+        <select id="cfg-mergeSum-aggr">
+          <option value="sum">求和</option>
+          <option value="avg">平均值</option>
+        </select>
+      </div>
+    `;
+    case 'split-rows': return `
+      <div class="form-group">
+        <label>选择源 Sheet</label>
+        <select id="cfg-splitRows-sheet"></select>
+      </div>
+      <div class="form-group">
+        <label>拆分方式</label>
+        <select id="cfg-splitRows-mode">
+          <option value="column">按列值拆分</option>
+          <option value="rows">按行数拆分</option>
+        </select>
+      </div>
+      <div class="form-group" id="cfg-splitRows-colGroup">
+        <label>拆分依据列</label>
+        <select id="cfg-splitRows-column"></select>
+      </div>
+      <div class="form-group" id="cfg-splitRows-numGroup" style="display:none">
+        <label>每份行数</label>
+        <input type="number" id="cfg-splitRows-count" value="1000" min="1">
+      </div>
+      <div class="form-group">
+        <label>输出形式</label>
+        <select id="cfg-splitRows-output">
+          <option value="workbook">独立工作薄 (.xlsx)</option>
+          <option value="sheets">同一文件多个 Sheet</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>标题行</label>
+        <select id="cfg-splitRows-header">
+          <option value="all">每份保留标题行</option>
+          <option value="first">仅首份保留标题行</option>
+        </select>
+      </div>
+    `;
+    case 'split-template': return `
+      <div class="form-group">
+        <label>选择数据源 Sheet</label>
+        <select id="cfg-splitTpl-sheet"></select>
+      </div>
+      <div class="form-group">
+        <label>主键列（分组字段，可多选）</label>
+        <p style="font-size:12px;color:var(--gray-600);margin-top:4px">按所选列分组，同组数据填入同一模板；多选则以组合值作为分组依据</p>
+        <div class="checkbox-group" id="cfg-splitTpl-keyCols"></div>
+      </div>
+      <div class="form-group">
+        <label>上传打印模板文件</label>
+        <div class="upload-zone-sm" id="templateUploadZone">
+          <div class="icon">📄</div>
+          <div class="text">点击选择 Excel 模板文件</div>
+          <input type="file" id="templateFileInput" accept=".xlsx,.xls">
+        </div>
+        <div class="template-info" id="templateInfo"></div>
+      </div>
+      <div class="form-group" id="tplMappingGroup" style="display:none">
+        <label>字段映射</label>
+        <div class="map-grid" id="tplMappingGrid"></div>
+        <div class="hint">系统自动匹配列名与模板中的 {占位符}</div>
+      </div>
+      <div class="form-group" id="tplDataMarkerGroup" style="display:none">
+        <label>多行数据标记说明</label>
+        <div style="font-size:13px;color:var(--gray-600);margin-top:4px;line-height:1.7">
+          <p>模板中两种占位符方式：</p>
+          <p>• <code>{字段名}</code> — 单次填充，只取第一条记录的值</p>
+          <p>• <code><b>$</b>{字段名}</code> — <b>多行填充</b>，每条记录一行，自动向下克隆该行</p>
+          <p style="margin-top:6px;font-size:12px;color:var(--gray-400)">只需在模板的表格数据行中使用 $ 前缀，系统即可识别并自动复制行。</p>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>输出文件命名规则</label>
+        <select id="cfg-splitTpl-naming">
+          <option value="column">用指定列的值命名</option>
+          <option value="prefix">自定义前缀 + 序号</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>命名列（若选择"用列值命名"）</label>
+        <select id="cfg-splitTpl-nameCol"></select>
+      </div>
+      <div class="form-group">
+        <label>自定义前缀</label>
+        <input type="text" id="cfg-splitTpl-prefix" value="输出_">
+      </div>
+    `;
+    case 'extract-sheets': return `
+      <div class="form-group">
+        <label>可选 Sheet 列表（勾选需要提取的）</label>
+        <div class="checkbox-group" id="cfg-extract-sheetsList"></div>
+      </div>
+      <div class="form-group">
+        <label>输出形式</label>
+        <select id="cfg-extract-output">
+          <option value="workbook">合并到一个工作薄</option>
+          <option value="separate">每个 Sheet 独立工作薄</option>
+        </select>
+      </div>
+    `;
+    case 'convert-csv': return `
+      <div class="form-group">
+        <label>选择源 Sheet</label>
+        <select id="cfg-convertCsv-sheet"></select>
+      </div>
+      <div class="form-group">
+        <label>输出方式</label>
+        <select id="cfg-convertCsv-mode">
+          <option value="each">每个 Sheet 单独 CSV</option>
+          <option value="all">合并成一个 CSV</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>编码</label>
+        <select id="cfg-convertCsv-encoding">
+          <option value="utf8">UTF-8 (含 BOM)</option>
+          <option value="gbk">GBK</option>
+        </select>
+      </div>
+    `;
+    case 'convert-json': return `
+      <div class="form-group">
+        <label>选择源 Sheet</label>
+        <select id="cfg-convertJson-sheet"></select>
+      </div>
+      <div class="form-group">
+        <label>输出方式</label>
+        <select id="cfg-convertJson-mode">
+          <option value="each">每个 Sheet 单独 JSON</option>
+          <option value="all">合并成一个 JSON</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>JSON 格式</label>
+        <select id="cfg-convertJson-format">
+          <option value="objects">对象数组 [{"col":"val"}]</option>
+          <option value="arrays">行数组 [["val1","val2"]]</option>
+        </select>
+      </div>
+    `;
+    default: return '<p style="color:var(--gray-400)">请先选择操作类型</p>';
+  }
+}
+
+function bindConfigEvents() {
+  const subOp = state.subOp;
+  if (!subOp) return;
+
+  // Populate sheet selectors
+  populateSheetSelects();
+
+  // Split-rows: toggle split mode
+  const splitMode = document.getElementById('cfg-splitRows-mode');
+  if (splitMode) {
+    splitMode.addEventListener('change', () => {
+      const isCol = splitMode.value === 'column';
+      document.getElementById('cfg-splitRows-colGroup').style.display = isCol ? '' : 'none';
+      document.getElementById('cfg-splitRows-numGroup').style.display = isCol ? 'none' : '';
+    });
+    // Populate columns when sheet changes
+    const splitSheet = document.getElementById('cfg-splitRows-sheet');
+    if (splitSheet) {
+      splitSheet.addEventListener('change', populateSplitColumns);
+    }
+  }
+
+  // Template upload
+  const tplInput = document.getElementById('templateFileInput');
+  if (tplInput) {
+    tplInput.addEventListener('change', handleTemplateUpload);
+  }
+  const tplZone = document.getElementById('templateUploadZone');
+  if (tplZone) {
+    tplZone.addEventListener('click', () => tplInput && tplInput.click());
+  }
+
+  // Split template: populate name columns when sheet changes
+  const tplSheet = document.getElementById('cfg-splitTpl-sheet');
+  if (tplSheet) {
+    tplSheet.addEventListener('change', populateTplRelated);
+  }
+
+  // Convert: populate sheet selects
+  ['cfg-convertCsv-sheet', 'cfg-convertJson-sheet'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', validateConfig);
+  });
+
+  // Trigger validation on any change
+  document.querySelectorAll('#subOpPanels select, #subOpPanels input').forEach(el => {
+    el.addEventListener('change', validateConfig);
+    el.addEventListener('input', validateConfig);
+  });
+
+  validateConfig();
+}
+
+async function populateSheetSelects() {
+  // Parse first file if not yet cached
+  if (state.files.length > 0 && !state.parsedCache[state.files[0].name]) {
+    try {
+      state.parsedCache[state.files[0].name] = await parseExcel(state.files[0].file);
+    } catch (e) {
+      console.warn('解析文件失败', e);
+    }
+  }
+
+  // Find all sheet selects that need populating
+  const selectors = [
+    'cfg-splitRows-sheet', 'cfg-splitTpl-sheet',
+    'cfg-convertCsv-sheet', 'cfg-convertJson-sheet'
+  ];
+  selectors.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    // Get sheets from first file
+    const sheets = getAllSheetNames();
+    el.innerHTML = sheets.map(s => `<option value="${s}">${s}</option>`).join('');
+    if (sheets.length === 0) el.innerHTML = '<option value="">(无可用 Sheet)</option>';
+  });
+
+  // Populate split columns
+  populateSplitColumns();
+  populateTplRelated();
+
+  // Populate extract sheet list
+  await populateExtractSheetList();
+}
+
+function getAllSheetNames() {
+  if (state.files.length === 0) return [];
+  // Use first file
+  const f = state.files[0];
+  try {
+    // If not yet parsed, parse it now
+    if (!state.parsedCache[f.name]) {
+      // We'll return empty and let populateSheetSelects handle async parsing
+      return [];
+    }
+    const wb = state.parsedCache[f.name];
+    if (wb) return wb.SheetNames;
+  } catch (e) {}
+  return [];
+}
+
+function getHeaderFromSheet(fileName, sheetName) {
+  try {
+    const wb = state.parsedCache[fileName];
+    if (!wb) return [];
+    const aoa = sheetToAoa(wb, sheetName);
+    return aoa.length > 0 ? aoa[0] : [];
+  } catch (e) { return []; }
+}
+
+function populateSplitColumns() {
+  const el = document.getElementById('cfg-splitRows-column');
+  if (!el || state.files.length === 0) return;
+  const sheetName = document.getElementById('cfg-splitRows-sheet')?.value;
+  if (!sheetName) return;
+  const headers = getHeaderFromSheet(state.files[0].name, sheetName);
+  el.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('');
+}
+
+function populateTplRelated() {
+  const nameEl = document.getElementById('cfg-splitTpl-nameCol');
+  const keyColsEl = document.getElementById('cfg-splitTpl-keyCols');
+  if ((!nameEl && !keyColsEl) || state.files.length === 0) return;
+  const sheetName = document.getElementById('cfg-splitTpl-sheet')?.value;
+  if (!sheetName) return;
+  const headers = getHeaderFromSheet(state.files[0].name, sheetName);
+  if (nameEl) nameEl.innerHTML = headers.map(h => `<option value="${h}">${h}</option>`).join('');
+  if (keyColsEl) {
+    keyColsEl.innerHTML = headers.map(h =>
+      `<label class="checkbox-item"><input type="checkbox" value="${h}"><span>${h}</span></label>`
+    ).join('');
+  }
+}
+
+async function populateMergeSumColumns() {
+  const container = document.getElementById('mergeSumColumns');
+  if (!container) return; // removed - no longer used
+}
+
+function populateExtractSheetList() {
+  const container = document.getElementById('cfg-extract-sheetsList');
+  if (!container) return;
+  // Gather all unique sheet names across all files
+  const allSheets = new Map(); // sheetName -> {count, files}
+  for (const f of state.files) {
+    const cached = state.parsedCache[f.name];
+    if (cached) {
+      cached.SheetNames.forEach(sn => {
+        if (!allSheets.has(sn)) allSheets.set(sn, { files: [] });
+        allSheets.get(sn).files.push(f.name);
+      });
+    }
+  }
+  if (allSheets.size === 0) {
+    container.innerHTML = '<span style="color:var(--gray-400);font-size:13px">请先解析文件</span>';
+    return;
+  }
+  container.innerHTML = Array.from(allSheets.entries()).map(([name, info]) =>
+    `<label class="checkbox-item">
+      <input type="checkbox" value="${name}" checked>
+      <span>${name}</span>
+      <span style="color:var(--gray-400);font-size:11px">(${info.files.length}个文件)</span>
+    </label>`
+  ).join('');
+}
+
+// ===== Template Upload Handler =====
+async function handleTemplateUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('templateInfo').textContent = `已加载：${file.name}`;
+  try {
+    const wb = await parseExcel(file);
+    state.templateFile = { file, wb, name: file.name };
+    // Mark valid immediately — status will update even if mapping grid can't be built yet
+    validateConfig();
+
+    // Find placeholders in template
+    const firstSheet = wb.SheetNames[0];
+    const aoa = sheetToAoa(wb, firstSheet);
+    const allText = aoa.flat().join(' ');
+    const placeholders = [...allText.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
+    const uniquePlaceholders = [...new Set(placeholders)];
+
+    // Build mapping grid
+    const dataSheetName = document.getElementById('cfg-splitTpl-sheet')?.value;
+    if (!dataSheetName || state.files.length === 0) return;
+    const headers = getHeaderFromSheet(state.files[0].name, dataSheetName);
+
+    document.getElementById('tplMappingGroup').style.display = '';
+    document.getElementById('tplDataMarkerGroup').style.display = '';
+    const grid = document.getElementById('tplMappingGrid');
+
+    if (uniquePlaceholders.length === 0) {
+      grid.innerHTML = '<span style="color:var(--gray-400);font-size:13px">模板中未检测到 {占位符}，将按原始格式填充</span>';
+    } else {
+      grid.innerHTML = uniquePlaceholders.map(ph => {
+        const matched = headers.find(h => h.toLowerCase() === ph.toLowerCase());
+        return `<div class="map-row">
+          <select style="flex:1;font-size:12px;padding:4px">
+            <option value="">(忽略)</option>
+            ${headers.map(h =>
+              `<option value="${h}" ${matched === h ? 'selected' : ''}>${h}</option>`
+            ).join('')}
+          </select>
+          <span class="arrow">→</span>
+          <span class="placeholder">{${ph}}</span>
+        </div>`;
+      }).join('');
+    }
+    validateConfig();
+  } catch (err) {
+    document.getElementById('templateInfo').textContent = '❌ 模板解析失败：' + err.message;
+    state.templateFile = null;
+  }
+}
+
+// ===== Config Validation =====
+function validateConfig() {
+  const subOp = state.subOp;
+  if (!subOp) { toStep4Btn.disabled = true; configStatus.textContent = '请选择子操作类型'; return; }
+
+  let valid = true;
+  let msg = '参数已配置';
+
+  switch (subOp) {
+    case 'merge-detail':
+    case 'merge-sum':
+    case 'extract-sheets':
+      break;
+    case 'split-rows': {
+      const sheet = document.getElementById('cfg-splitRows-sheet')?.value;
+      if (!sheet) { valid = false; msg = '请选择源 Sheet'; }
+      break;
+    }
+    case 'split-template': {
+      const sheet = document.getElementById('cfg-splitTpl-sheet')?.value;
+      if (!sheet) { valid = false; msg = '请选择数据源 Sheet'; }
+      else if (!state.templateFile) { valid = false; msg = '请上传打印模板文件'; }
+      break;
+    }
+    case 'convert-csv':
+    case 'convert-json': {
+      const sheet = document.getElementById(`cfg-convert${subOp === 'convert-csv' ? 'Csv' : 'Json'}-sheet`)?.value;
+      if (!sheet) { valid = false; msg = '请选择源 Sheet'; }
+      break;
+    }
+  }
+
+  toStep4Btn.disabled = !valid;
+  configStatus.textContent = valid ? '✅ ' + msg : '⚠️ ' + msg;
+}
+
+// ============================================================
+// STEP 4: PREVIEW & EXECUTE
+// ============================================================
+const previewWrap = document.getElementById('previewWrap');
+const previewInfo = document.getElementById('previewInfo');
+const executeBtn = document.getElementById('executeBtn');
+const backToStep3Btn = document.getElementById('backToStep3Btn');
+const execStatus = document.getElementById('execStatus');
+const progressWrap = document.getElementById('progressWrap');
+const progressBar = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+const resultArea = document.getElementById('resultArea');
+
+backToStep3Btn.addEventListener('click', async () => { await goToStep3(); });
+
+async function goToStep3() {
+  goToStep(3);
+  // Rebuild panels to refresh state
+  await buildSubOpPanels();
+}
+
+// Step 4 entry
+toStep4Btn.addEventListener('click', async () => {
+  goToStep(4);
+  await showPreview();
+});
+
+async function showPreview() {
+  resultArea.innerHTML = '';
+  const subOp = state.subOp;
+  previewInfo.textContent = '正在加载预览...';
+
+  try {
+    // Parse all files if not already cached
+    await ensureAllParsed();
+
+    if (subOp === 'merge-detail') {
+      showMergeDetailPreview();
+    } else if (subOp === 'merge-sum') {
+      showMergeSumPreview();
+    } else if (subOp === 'split-rows') {
+      showSplitRowsPreview();
+    } else if (subOp === 'split-template') {
+      showSplitTemplatePreview();
+    } else if (subOp === 'extract-sheets') {
+      showExtractPreview();
+    } else if (subOp === 'convert-csv' || subOp === 'convert-json') {
+      showConvertPreview();
+    }
+  } catch (err) {
+    previewInfo.textContent = '❌ 加载失败：' + err.message;
+    setPreviewTable([['错误信息'], [err.message]]);
+  }
+}
+
+async function ensureAllParsed() {
+  const promises = state.files.map(async f => {
+    if (!state.parsedCache[f.name]) {
+      state.parsedCache[f.name] = await parseExcel(f.file);
+    }
+  });
+  await Promise.all(promises);
+}
+
+function setPreviewTable(data, maxRows = 20) {
+  if (!data || data.length === 0) {
+    previewWrap.innerHTML = '<table><thead><tr><th style="color:var(--gray-400);font-weight:400">无数据</th></tr></thead></table>';
+    return;
+  }
+  const rows = data.slice(0, maxRows + 1);
+  const html = `<table>
+    <thead><tr>${(rows[0] || []).map(h => `<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.slice(1).map(r =>
+      `<tr>${r.map(c => `<td>${c ?? ''}</td>`).join('')}</tr>`
+    ).join('')}</tbody>
+  </table>`;
+  previewWrap.innerHTML = html;
+  const total = data.length - 1;
+  previewInfo.textContent = `预览前 ${Math.min(total, maxRows)} 行（共 ${total} 行数据）`;
+}
+
+function showMergeDetailPreview() {
+  const scope = getVal('cfg-mergeDetail-scope');
+  const headerMode = getVal('cfg-mergeDetail-header');
+  const colMode = getVal('cfg-mergeDetail-columns');
+  const sourceTag = document.getElementById('cfg-mergeDetail-sourceTag')?.checked;
+
+  let allData = [];
+  let allHeaders = new Set();
+  let firstHeaders = null;
+
+  for (const f of state.files) {
+    const wb = state.parsedCache[f.name];
+    const sheets = scope === 'firstSheet' ? [wb.SheetNames[0]] : wb.SheetNames;
+    for (const sn of sheets) {
+      const aoa = sheetToAoa(wb, sn);
+      if (aoa.length === 0) continue;
+      const header = aoa[0];
+      if (!firstHeaders) firstHeaders = header;
+      header.forEach(h => allHeaders.add(h));
+
+      let dataRows = aoa.slice(1);
+      if (sourceTag) {
+        dataRows = dataRows.map(r => [...r, f.name + ' - ' + sn]);
+      }
+      allData.push({ header, dataRows, file: f.name, sheet: sn });
+    }
+  }
+
+  let finalHeaders;
+  if (colMode === 'common' && firstHeaders) {
+    finalHeaders = firstHeaders;
+  } else {
+    finalHeaders = Array.from(allHeaders);
+  }
+
+  // If source tag, add column
+  if (sourceTag) finalHeaders.push('来源');
+
+  // Build preview data
+  const previewRows = [finalHeaders];
+  for (const item of allData) {
+    for (const row of item.dataRows) {
+      const mapped = finalHeaders.map(h => {
+        const idx = item.header.indexOf(h);
+        return idx >= 0 ? (row[idx] ?? '') : '';
+      });
+      if (sourceTag) {
+        const tagIdx = finalHeaders.length - 1;
+        if (mapped.length <= tagIdx) mapped.push(item.file + ' - ' + item.sheet);
+        else mapped[tagIdx] = item.file + ' - ' + item.sheet;
+      }
+      previewRows.push(mapped);
+    }
+  }
+
+  setPreviewTable(previewRows);
+  state._resultData = { type: 'merge-detail', headers: finalHeaders, data: allData, sourceTag };
+  execStatus.textContent = `预览：${previewRows.length - 1} 行数据 | 点击执行生成结果文件`;
+}
+
+function showMergeSumPreview() {
+  const scope = getVal('cfg-mergeSum-scope');
+  const aggr = getVal('cfg-mergeSum-aggr');
+  if (state.files.length === 0) { setPreviewTable([]); return; }
+
+  const firstFile = state.files[0];
+  const firstWb = state.parsedCache[firstFile.name];
+  const firstSheets = scope === 'firstSheet' ? [firstWb.SheetNames[0]] : firstWb.SheetNames;
+
+  // Build: for each sheet in template, collect AOA from all files that have this sheet
+  const sheetData = {}; // sheetName -> { templateAoa, fileAoaList }
+  for (const sn of firstSheets) {
+    const templateAoa = sheetToAoa(firstWb, sn);
+    if (templateAoa.length === 0) continue;
+
+    const fileAoaList = [];
+    for (const f of state.files) {
+      const wb = state.parsedCache[f.name];
+      if (wb.SheetNames.includes(sn)) {
+        fileAoaList.push(sheetToAoa(wb, sn));
+      }
+    }
+
+    // Compute aggregated AOA
+    const rows = templateAoa.length;
+    const cols = Math.max(...templateAoa.map(r => r.length));
+    const resultAoa = [];
+    for (let r = 0; r < rows; r++) {
+      resultAoa[r] = [];
+      for (let c = 0; c < cols; c++) {
+        const templateVal = templateAoa[r]?.[c] ?? '';
+        // Check if ALL files have a number at this cell
+        const numVals = [];
+        for (const aoa of fileAoaList) {
+          const val = aoa[r]?.[c];
+          if (val !== '' && val !== undefined && val !== null && !isNaN(Number(val)) && typeof val !== 'boolean') {
+            numVals.push(Number(val));
+          } else {
+            numVals.push(null); // mark as non-numeric
+          }
+        }
+        // Only aggregate if every file has a number at this cell
+        const allNumeric = numVals.length === fileAoaList.length && numVals.every(v => v !== null);
+        if (allNumeric) {
+          const sum = numVals.reduce((a, b) => a + b, 0);
+          resultAoa[r][c] = aggr === 'avg' ? Math.round(sum / numVals.length * 100) / 100 : sum;
+        } else {
+          // Keep template value
+          resultAoa[r][c] = templateVal;
+        }
+      }
+    }
+    sheetData[sn] = { templateAoa, resultAoa, fileCount: fileAoaList.length, originalSheet: firstWb.Sheets[sn] };
+  }
+
+  // Show preview: first sheet
+  const firstSheet = firstSheets[0];
+  if (!sheetData[firstSheet]) { setPreviewTable([]); return; }
+  const previewAoa = sheetData[firstSheet].resultAoa;
+  setPreviewTable(previewAoa, 15);
+
+  const totalSheets = Object.keys(sheetData).length;
+  previewInfo.textContent = `以 "${firstFile.name}" 为模板，${totalSheets} 个 Sheet，合计 ${state.files.length} 个文件`;
+
+  state._resultData = { type: 'merge-sum', aggr, sheetData, firstSheets };
+  execStatus.textContent = `以第一个文件为模板，保留所有行列结构，数值 ${aggr} 汇总 | 点击执行生成`;
+}
+
+function showSplitRowsPreview() {
+  const sheetName = getVal('cfg-splitRows-sheet');
+  const mode = getVal('cfg-splitRows-mode');
+  const output = getVal('cfg-splitRows-output');
+  const headerMode = getVal('cfg-splitRows-header');
+
+  if (!sheetName || state.files.length === 0) return;
+  const wb = state.parsedCache[state.files[0].name];
+  const aoa = sheetToAoa(wb, sheetName);
+  if (aoa.length === 0) { setPreviewTable([]); return; }
+
+  const header = aoa[0];
+  const data = aoa.slice(1);
+
+  let groups = {};
+  if (mode === 'column') {
+    const colName = getVal('cfg-splitRows-column');
+    const colIdx = header.indexOf(colName);
+    if (colIdx < 0) { setPreviewTable(aoa); return; }
+    for (const row of data) {
+      const key = row[colIdx] ?? '(空)';
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(row);
+    }
+  } else {
+    const count = parseInt(getVal('cfg-splitRows-count')) || 1000;
+    for (let i = 0; i < data.length; i += count) {
+      const key = `切片_${Math.floor(i / count) + 1}`;
+      groups[key] = data.slice(i, i + count);
+    }
+  }
+
+  const groupKeys = Object.keys(groups);
+  const previewRows = [['拆分键', '行数', '预览前3行...']];
+  for (const key of groupKeys.slice(0, 10)) {
+    const rows = groups[key];
+    const sample = rows.slice(0, 2).map(r => r.join(' | ')).join('; ');
+    previewRows.push([key, String(rows.length), sample]);
+  }
+  if (groupKeys.length > 10) {
+    previewRows.push([`...还有 ${groupKeys.length - 10} 组`, '', '']);
+  }
+
+  setPreviewTable(previewRows);
+  previewInfo.textContent = `将拆分为 ${groupKeys.length} 份`;
+
+  state._resultData = { type: 'split-rows', sheetName, mode, output, headerMode, header, data, groups, groupKeys };
+  execStatus.textContent = `将拆分为 ${groupKeys.length} 份文件 | 点击执行生成`;
+}
+
+function showSplitTemplatePreview() {
+  const sheetName = getVal('cfg-splitTpl-sheet');
+  const keyCols = getKeyCols();
+  if (!sheetName || state.files.length === 0 || !state.templateFile) return;
+
+  const wb = state.parsedCache[state.files[0].name];
+  const objs = sheetToObjects(wb, sheetName);
+  if (objs.length === 0) { setPreviewTable([]); return; }
+
+  const headers = Object.keys(objs[0]);
+
+  if (keyCols.length > 0) {
+    // Group mode: show groups by composite key
+    const groups = {};
+    for (const o of objs) {
+      const key = keyCols.map(k => o[k] ?? '').join('|');
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(o);
+    }
+    const groupKeys = Object.keys(groups);
+    const previewRows = [['分组键', '记录数', '前2项预览']];
+    for (const gk of groupKeys.slice(0, 10)) {
+      const items = groups[gk];
+      const keyLabel = gk.split('|').join(' / ');
+      const samples = items.slice(0, 2).map(o =>
+        headers.filter(h => !keyCols.includes(h)).map(h => o[h]).join(' | ')
+      ).join('; ');
+      previewRows.push([keyLabel, String(items.length), samples]);
+    }
+    if (groupKeys.length > 10) previewRows.push([`...还有 ${groupKeys.length - 10} 组`, '', '']);
+    setPreviewTable(previewRows);
+    previewInfo.textContent = `按「${keyCols.join(' + ')}」分组，共 ${groupKeys.length} 组，${objs.length} 条记录`;
+    state._resultData = { type: 'split-template', sheetName, data: objs, headers, keyCols, groups };
+    execStatus.textContent = `${groupKeys.length} 组待填充 | 点击执行生成`;
+  } else {
+    // Per-row mode (existing behavior)
+    const previewRows = [headers];
+    objs.slice(0, 5).forEach(o => previewRows.push(headers.map(h => o[h] ?? '')));
+    if (objs.length > 5) previewRows.push(headers.map(() => '...'));
+    setPreviewTable(previewRows);
+    previewInfo.textContent = `${objs.length} 行数据，将填充到模板 "${state.templateFile.name}"`;
+    state._resultData = { type: 'split-template', sheetName, data: objs, headers, keyCols: [] };
+    execStatus.textContent = `${objs.length} 条记录待填充 | 点击执行生成`;
+  }
+}
+
+function showExtractPreview() {
+  const checked = document.querySelectorAll('#cfg-extract-sheetsList input[type="checkbox"]:checked');
+  const sheets = Array.from(checked).map(el => el.value);
+  const output = getVal('cfg-extract-output');
+
+  // Count files per sheet
+  const fileCount = state.files.length;
+
+  const previewRows = [['Sheet 名称', '来源文件数']];
+  for (const sn of sheets) {
+    const count = state.files.filter(f => {
+      const wb = state.parsedCache[f.name];
+      return wb && wb.SheetNames.includes(sn);
+    }).length;
+    previewRows.push([sn, String(count)]);
+  }
+
+  setPreviewTable(previewRows);
+  previewInfo.textContent = `将从 ${fileCount} 个文件中提取 ${sheets.length} 个 Sheet`;
+
+  state._resultData = { type: 'extract', sheets, output };
+  execStatus.textContent = `提取 ${sheets.length} 个 Sheet | 点击执行生成`;
+}
+
+function showConvertPreview() {
+  const isCsv = state.subOp === 'convert-csv';
+  const sheetName = getVal(isCsv ? 'cfg-convertCsv-sheet' : 'cfg-convertJson-sheet');
+  if (!sheetName || state.files.length === 0) return;
+
+  const wb = state.parsedCache[state.files[0].name];
+  const objs = sheetToObjects(wb, sheetName);
+  const headers = objs.length > 0 ? Object.keys(objs[0]) : [];
+  const previewRows = [headers];
+  objs.slice(0, 5).forEach(o => previewRows.push(headers.map(h => o[h] ?? '')));
+  if (objs.length > 5) previewRows.push(headers.map(() => '...'));
+
+  setPreviewTable(previewRows);
+  previewInfo.textContent = `${objs.length} 行，将转换为 ${isCsv ? 'CSV' : 'JSON'} 格式`;
+
+  state._resultData = { type: isCsv ? 'convert-csv' : 'convert-json', sheetName, data: objs, headers, mode: getVal(isCsv ? 'cfg-convertCsv-mode' : 'cfg-convertJson-mode') };
+  execStatus.textContent = `将转换为 ${isCsv ? 'CSV' : 'JSON'} | 点击执行生成`;
+}
+
+function getVal(id) {
+  const el = document.getElementById(id);
+  return el ? el.value : '';
+}
+
+function getKeyCols() {
+  const container = document.getElementById('cfg-splitTpl-keyCols');
+  if (!container) return [];
+  const checked = container.querySelectorAll('input[type="checkbox"]:checked');
+  return Array.from(checked).map(cb => cb.value);
+}
+
+// ============================================================
+// EXECUTION
+// ============================================================
+executeBtn.addEventListener('click', async () => {
+  const subOp = state.subOp;
+  if (!state._resultData) { execStatus.textContent = '⚠️ 请先预览数据'; return; }
+
+  executeBtn.disabled = true;
+  execStatus.textContent = '⏳ 处理中...';
+  progressWrap.style.display = '';
+  progressBar.style.width = '0%';
+  progressText.textContent = '0%';
+  resultArea.innerHTML = '';
+
+  try {
+    if (subOp === 'merge-detail') await execMergeDetail();
+    else if (subOp === 'merge-sum') await execMergeSum();
+    else if (subOp === 'split-rows') await execSplitRows();
+    else if (subOp === 'split-template') await execSplitTemplate();
+    else if (subOp === 'extract-sheets') await execExtract();
+    else if (subOp === 'convert-csv') await execConvertCsv();
+    else if (subOp === 'convert-json') await execConvertJson();
+  } catch (err) {
+    execStatus.textContent = '❌ 处理失败：' + err.message;
+    showResultError(err.message);
+  }
+
+  executeBtn.disabled = false;
+  progressWrap.style.display = 'none';
+});
+
+function showResultError(msg) {
+  resultArea.innerHTML = `<div class="result-item" style="background:#FCEBEB;border-color:#F7C1C1">❌ ${msg}</div>`;
+}
+
+function showResultFile(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  resultArea.innerHTML += `<div class="result-item">
+    <span>✅ ${filename}</span>
+    <button class="btn dl-btn" onclick="downloadBlob('${url}', '${filename}')">⬇ 下载</button>
+  </div>`;
+}
+
+window.downloadBlob = function(url, filename) {
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+};
+
+function updateProgress(pct, text) {
+  progressBar.style.width = pct + '%';
+  progressText.textContent = text || pct + '%';
+}
+
+// ===== Execute: Merge Detail =====
+async function execMergeDetail() {
+  const rd = state._resultData;
+  const scope = getVal('cfg-mergeDetail-scope');
+  const headerMode = getVal('cfg-mergeDetail-header');
+  const sourceTag = rd.sourceTag;
+
+  let allRows = [];
+  let firstHeader = null;
+
+  for (const f of state.files) {
+    const wb = state.parsedCache[f.name];
+    const sheets = scope === 'firstSheet' ? [wb.SheetNames[0]] : wb.SheetNames;
+    for (const sn of sheets) {
+      const aoa = sheetToAoa(wb, sn);
+      if (aoa.length === 0) continue;
+      const h = aoa[0];
+      if (!firstHeader) firstHeader = h;
+      const dataRows = aoa.slice(1);
+      for (const row of dataRows) {
+        const mapped = rd.headers.map(col => {
+          const idx = h.indexOf(col);
+          return idx >= 0 ? (row[idx] ?? '') : '';
+        });
+        if (sourceTag) mapped.push(f.name + ' - ' + sn);
+        allRows.push(mapped);
+      }
+    }
+    updateProgress(50, '正在合并...');
+  }
+
+  const finalData = headerMode === 'first' ? [rd.headers, ...allRows]
+    : headerMode === 'all' ? (() => {
+      const result = [];
+      let idx = 0;
+      for (const f of state.files) {
+        const wb = state.parsedCache[f.name];
+        const sheets = scope === 'firstSheet' ? [wb.SheetNames[0]] : wb.SheetNames;
+        for (const sn of sheets) {
+          const aoa = sheetToAoa(wb, sn);
+          if (aoa.length > 0) {
+            if (idx > 0) result.push(aoa[0].map(() => '')); // separator? No, just skip
+            aoa.forEach((r, i) => {
+              if (i === 0 && idx > 0) return; // skip header for non-first
+              result.push(r);
+            });
+          }
+          idx++;
+        }
+      }
+      return result;
+    })() : allRows;
+
+  const finalArr = headerMode === 'all' ? finalData : finalData;
+  // Actually let me simplify: always use [headers, ...data]
+  let outputData;
+  if (headerMode === 'first') {
+    outputData = [rd.headers, ...allRows];
+  } else if (headerMode === 'none') {
+    outputData = allRows;
+  } else {
+    // all keep: build with interleaved headers
+    outputData = [];
+    let fileIdx = 0;
+    for (const f of state.files) {
+      const wb = state.parsedCache[f.name];
+      const sheets = scope === 'firstSheet' ? [wb.SheetNames[0]] : wb.SheetNames;
+      for (const sn of sheets) {
+        const aoa = sheetToAoa(wb, sn);
+        if (aoa.length > 0) {
+          if (fileIdx > 0) outputData.push(rd.headers.map(() => '')); // blank separator
+          outputData.push(rd.headers); // header row
+          for (let i = 1; i < aoa.length; i++) {
+            const row = aoa[i];
+            const mapped = rd.headers.map(col => {
+              const idx = aoa[0].indexOf(col);
+              return idx >= 0 ? (row[idx] ?? '') : '';
+            });
+            if (sourceTag) mapped.push(f.name + ' - ' + sn);
+            outputData.push(mapped);
+          }
+        }
+        fileIdx++;
+      }
+    }
+  }
+
+  const wbNew = XLSX.utils.book_new();
+  const ws = aoaToSheet(outputData);
+  XLSX.utils.book_append_sheet(wbNew, ws, '合并结果');
+
+  const wbout = XLSX.write(wbNew, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbout], { type: 'application/octet-stream' });
+  updateProgress(100, '完成');
+  showResultFile('合并结果.xlsx', blob);
+  execStatus.textContent = `✅ 完成：共 ${allRows.length} 行合并`;
+  recordUsage('merge-detail');
+}
+
+// ===== Execute: Merge Sum =====
+async function execMergeSum() {
+  const rd = state._resultData;
+  const aggr = rd.aggr;
+  const sheetData = rd.sheetData;
+
+  const firstFile = state.files[0];
+
+  // Use exceljs to load template — preserves ALL formatting (fonts, borders, fills, column widths, etc.)
+  const tplBuffer = await firstFile.file.arrayBuffer();
+  const tplWb = new ExcelJS.Workbook();
+  await tplWb.xlsx.load(tplBuffer);
+
+  const firstSheets = rd.firstSheets;
+  let idx = 0;
+  const total = firstSheets.filter(sn => sheetData[sn]).length;
+
+  for (const sn of firstSheets) {
+    if (!sheetData[sn]) continue;
+    const resultAoa = sheetData[sn].resultAoa;
+    const tplSheet = tplWb.getWorksheet(sn);
+    if (!tplSheet) continue;
+
+    // Only modify cell values — everything else (styles, formats) stays intact
+    for (let r = 0; r < resultAoa.length; r++) {
+      for (let c = 0; c < resultAoa[r].length; c++) {
+        const newVal = resultAoa[r][c];
+        const cell = tplSheet.getCell(r + 1, c + 1);
+        cell.value = newVal;
+      }
+    }
+    idx++;
+    updateProgress(Math.round(idx / total * 100), `正在生成 Sheet ${idx}/${total}`);
+  }
+
+  // Write out — preserves all formatting from the original template
+  const outBuf = await tplWb.xlsx.writeBuffer();
+  const blob = new Blob([outBuf], { type: 'application/octet-stream' });
+  showResultFile('合计结果.xlsx', blob);
+  execStatus.textContent = `✅ 完成：以第一个文件为模板，${total} 个 Sheet 已完成数值 ${aggr}`;
+  recordUsage('merge-sum');
+}
+
+// ===== Execute: Split Rows =====
+async function execSplitRows() {
+  const rd = state._resultData;
+  const output = rd.output;
+  const headerMode = rd.headerMode;
+  const header = rd.header;
+  const groups = rd.groups;
+  const groupKeys = rd.groupKeys;
+  const total = groupKeys.length;
+
+  if (output === 'workbook') {
+    // Each group as separate workbook
+    const zip = new JSZip();
+    for (let i = 0; i < groupKeys.length; i++) {
+      const key = groupKeys[i];
+      const rows = groups[key];
+      const data = headerMode === 'all' || i === 0 ? [header, ...rows] : rows;
+      const wb = XLSX.utils.book_new();
+      const ws = aoaToSheet(data);
+      const safeName = key.replace(/[<>:"/\\|?*]/g, '_').substring(0, 30);
+      XLSX.utils.book_append_sheet(wb, ws, safeName.substring(0, 31));
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      zip.file(`${safeName}.xlsx`, wbout);
+      updateProgress(Math.round((i + 1) / total * 100), `正在生成 ${i + 1}/${total}`);
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    showResultFile('拆分结果.zip', zipBlob);
+  } else {
+    // All in one workbook
+    const wb = XLSX.utils.book_new();
+    for (let i = 0; i < groupKeys.length; i++) {
+      const key = groupKeys[i];
+      const rows = groups[key];
+      const data = headerMode === 'all' || i === 0 ? [header, ...rows] : rows;
+      const ws = aoaToSheet(data);
+      const safeName = key.replace(/[<>:"/\\|?*]/g, '_').substring(0, 31);
+      XLSX.utils.book_append_sheet(wb, ws, safeName);
+      updateProgress(Math.round((i + 1) / total * 100), `正在生成 ${i + 1}/${total}`);
+    }
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbout], { type: 'application/octet-stream' });
+    showResultFile('拆分结果.xlsx', blob);
+  }
+
+  execStatus.textContent = `✅ 完成：拆分为 ${total} 份`;
+  recordUsage('split-rows');
+}
+
+// ===== Execute: Split Template =====
+async function execSplitTemplate() {
+  const rd = state._resultData;
+  const keyCols = rd.keyCols || [];
+  const naming = getVal('cfg-splitTpl-naming');
+  const nameCol = getVal('cfg-splitTpl-nameCol');
+  const prefix = getVal('cfg-splitTpl-prefix') || '输出_';
+  const data = rd.data;
+  const headers = rd.headers;
+
+  // Read the mappings from the UI (template field mapping)
+  const mapSelects = document.querySelectorAll('#tplMappingGrid select');
+  let mappings = [];
+  if (mapSelects.length > 0) {
+    mapSelects.forEach(sel => {
+      const colName = sel.value;
+      const placeholderEl = sel.closest('.map-row')?.querySelector('.placeholder');
+      if (placeholderEl) {
+        const ph = placeholderEl.textContent.replace(/[{}]/g, '');
+        if (colName) mappings.push({ placeholder: ph, column: colName });
+      }
+    });
+  } else {
+    for (const h of headers) {
+      mappings.push({ placeholder: h, column: h });
+    }
+  }
+
+  // Get template file as ArrayBuffer
+  const tplFile = state.templateFile.file;
+  const tplArrayBuf = await tplFile.arrayBuffer();
+  const zip = new JSZip();
+
+  if (keyCols.length > 0) {
+    // ===== GROUPED MODE: same key → same template, multi-row table =====
+    // Convention:
+    // 1. Template cells with ${字段名} → multi-row: cloned per record
+    // 2. Template cells with {字段名} (no $) → single-fill: first record only
+    // 3. Fallback (legacy): if no ${} found, use markerText input
+    const groups = rd.groups || {};
+    const groupKeys = Object.keys(groups);
+    const total = groupKeys.length;
+
+    for (let gi = 0; gi < groupKeys.length; gi++) {
+      const gk = groupKeys[gi];
+      const groupRows = groups[gk];
+
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(tplArrayBuf.slice(0));
+      const ws = wb.getWorksheet(1);
+
+      // Step 1: Find data rows via ${...} marker (preferred)
+      let dataStartRow = -1;
+      let dataRowCount = 0;
+
+      const dollarRows = []; // rows containing ${...}
+      ws.eachRow({ includeEmpty: true }, (rowCells, rowNum) => {
+        rowCells.eachCell({ includeEmpty: true }, (cell) => {
+          if (typeof cell.value === 'string' && /\$\{[^}]+\}/.test(cell.value)) {
+            dollarRows.push(rowNum);
+          }
+        });
+      });
+
+      if (dollarRows.length > 0) {
+        // Find consecutive runs of ${...} rows
+        let bestRun = [];
+        let currentRun = [dollarRows[0]];
+        for (let i = 1; i < dollarRows.length; i++) {
+          if (dollarRows[i] === dollarRows[i - 1] + 1) {
+            currentRun.push(dollarRows[i]);
+          } else {
+            if (currentRun.length > bestRun.length) bestRun = currentRun;
+            currentRun = [dollarRows[i]];
+          }
+        }
+        if (currentRun.length > bestRun.length) bestRun = currentRun;
+
+        if (bestRun.length > 0) {
+          dataStartRow = bestRun[0];
+          dataRowCount = bestRun.length;
+        }
+      }
+
+      // Step 1b: Fallback — no ${} found. Try marker input, then {行}
+      if (dataStartRow < 0) {
+        const markerText = document.getElementById('cfg-splitTpl-marker')?.value?.trim();
+        if (markerText) {
+          ws.eachRow({ includeEmpty: true }, (rowCells, rowNum) => {
+            let found = false;
+            rowCells.eachCell({ includeEmpty: true }, (cell) => {
+              if (typeof cell.value === 'string' && cell.value.includes(markerText)) found = true;
+            });
+            if (found && dataStartRow < 0) {
+              dataStartRow = rowNum + 1;
+              const totalRows = ws.rowCount;
+              for (let r = dataStartRow; r <= totalRows; r++) {
+                const row = ws.getRow(r);
+                let hasPH = false;
+                row.eachCell({ includeEmpty: true }, (cell) => {
+                  if (typeof cell.value === 'string' && cell.value.includes('{')) hasPH = true;
+                });
+                if (hasPH) dataRowCount++; else break;
+              }
+            }
+          });
+        } else {
+          // Last fallback: try {行} marker
+          let markerRowNum = -1;
+          ws.eachRow({ includeEmpty: true }, (rowCells, rowNum) => {
+            rowCells.eachCell({ includeEmpty: true }, (cell) => {
+              if (typeof cell.value === 'string' && cell.value.trim() === '{行}') markerRowNum = rowNum;
+            });
+          });
+          if (markerRowNum > 0) {
+            dataStartRow = markerRowNum;
+            const totalRows = ws.rowCount;
+            for (let r = dataStartRow; r <= totalRows; r++) {
+              const row = ws.getRow(r);
+              let hasPH = false;
+              row.eachCell({ includeEmpty: true }, (cell) => {
+                if (typeof cell.value === 'string' && cell.value.includes('{')) hasPH = true;
+              });
+              if (hasPH) dataRowCount++; else break;
+            }
+          }
+        }
+      }
+
+      // Default: if still nothing found, treat first row with {占位符} as data start
+      if (dataStartRow < 0) {
+        ws.eachRow({ includeEmpty: true }, (rowCells, rowNum) => {
+          let hasPH = false;
+          rowCells.eachCell({ includeEmpty: true }, (cell) => {
+            if (typeof cell.value === 'string' && cell.value.includes('{')) hasPH = true;
+          });
+          if (hasPH && dataStartRow < 0) dataStartRow = rowNum;
+        });
+      }
+
+      // Step 2: Clone the data rows for extra records
+      if (dataStartRow > 0 && groupRows.length > 1) {
+        const extraCount = groupRows.length - 1;
+        // Always insert new rows right after the original data row, copying its formatting
+        for (let e = 0; e < extraCount; e++) {
+          const srcRow = ws.getRow(dataStartRow);
+          const newRow = ws.insertRow(dataStartRow + 1, null, 'i');
+          srcRow.eachCell({ includeEmpty: true }, (srcCell, colNum) => {
+            const newCell = newRow.getCell(colNum);
+            newCell.value = srcCell.value;
+            if (srcCell.style) newCell.style = JSON.parse(JSON.stringify(srcCell.style));
+          });
+          newRow.height = srcRow.height;
+        }
+      }
+
+      // Step 3: Fill all placeholders
+      const dataRowEnd = dataStartRow + groupRows.length - 1;
+
+      ws.eachRow({ includeEmpty: true }, (rowCells, rowNum) => {
+        rowCells.eachCell({ includeEmpty: true }, (cell) => {
+          if (typeof cell.value !== 'string' || !cell.value.includes('{')) return;
+          let newVal = cell.value;
+
+          // Determine which record to use
+          let recordIdx = 0;
+          if (dataStartRow > 0 && rowNum >= dataStartRow && rowNum <= dataRowEnd) {
+            recordIdx = rowNum - dataStartRow;
+            if (recordIdx >= groupRows.length) recordIdx = groupRows.length - 1;
+          }
+
+          const record = groupRows[recordIdx];
+
+          // Replace placeholders — support both {字段} and ${字段}
+          for (const m of mappings) {
+            // Match ${字段} (with $ prefix)
+            const dollarPattern = new RegExp(`\\$\\{${m.placeholder}\\}`, 'gi');
+            if (dollarPattern.test(newVal)) {
+              const val = record[m.column] !== undefined ? String(record[m.column]) : '';
+              newVal = newVal.replace(dollarPattern, val);
+            }
+            // Match {字段} (without $ prefix)
+            const normalPattern = new RegExp(`\\{${m.placeholder}\\}`, 'gi');
+            if (normalPattern.test(newVal)) {
+              const val = record[m.column] !== undefined ? String(record[m.column]) : '';
+              newVal = newVal.replace(normalPattern, val);
+            }
+          }
+
+          // Clear legacy markers
+          if (newVal.trim() === '{行}' || newVal === '{行}') newVal = '';
+
+          cell.value = newVal;
+        });
+      });
+
+      // Filename from key value or prefix
+      let filename;
+      if (naming === 'column') {
+        filename = `${gk}.xlsx`;
+      } else {
+        filename = `${prefix}${gi + 1}.xlsx`;
+      }
+      filename = filename.replace(/[<>:"/\\|?*]/g, '_');
+
+      const outBuf = await wb.xlsx.writeBuffer();
+      zip.file(filename, outBuf);
+      updateProgress(Math.round((gi + 1) / total * 100), `正在填充 ${gi + 1}/${total}`);
+    }
+  } else {
+    // ===== PER-ROW MODE: one file per record (existing behavior) =====
+    const total = data.length;
+    for (let i = 0; i < total; i++) {
+      const row = data[i];
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(tplArrayBuf.slice(0));
+      const ws = wb.getWorksheet(1);
+
+      ws.eachRow({ includeEmpty: true }, (rowCells, rowNumber) => {
+        rowCells.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          if (typeof cell.value === 'string' && cell.value.includes('{')) {
+            let newVal = cell.value;
+            for (const m of mappings) {
+              const pattern = new RegExp(`\\{${m.placeholder}\\}`, 'gi');
+              if (pattern.test(newVal)) {
+                const val = row[m.column] !== undefined ? String(row[m.column]) : '';
+                newVal = newVal.replace(pattern, val);
+              }
+            }
+            cell.value = newVal;
+          }
+        });
+      });
+
+      let filename;
+      if (naming === 'column') {
+        const val = row[nameCol] ?? '未命名';
+        filename = `${val}.xlsx`;
+      } else {
+        filename = `${prefix}${i + 1}.xlsx`;
+      }
+      filename = filename.replace(/[<>:"/\\|?*]/g, '_');
+
+      const outBuf = await wb.xlsx.writeBuffer();
+      zip.file(filename, outBuf);
+      updateProgress(Math.round((i + 1) / total * 100), `正在填充 ${i + 1}/${total}`);
+    }
+  }
+
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  showResultFile('模板填充结果.zip', zipBlob);
+  execStatus.textContent = `✅ 完成：${data.length} 份模板已填充`;
+  recordUsage('split-template');
+}
+
+// ===== Execute: Extract =====
+async function execExtract() {
+  const rd = state._resultData;
+  const output = rd.output;
+  const extractSheets = rd.sheets;
+
+  if (output === 'workbook') {
+    const wb = XLSX.utils.book_new();
+    for (const sn of extractSheets) {
+      // Collect data from all files for this sheet
+      let allRows = [];
+      let firstHeader = null;
+      for (const f of state.files) {
+        const fwb = state.parsedCache[f.name];
+        if (fwb && fwb.SheetNames.includes(sn)) {
+          const aoa = sheetToAoa(fwb, sn);
+          if (aoa.length > 0) {
+            if (!firstHeader) firstHeader = aoa[0];
+            aoa.slice(1).forEach(r => allRows.push(r));
+          }
+        }
+      }
+      // Find max column count
+      const maxCols = Math.max(...allRows.map(r => r.length), firstHeader ? firstHeader.length : 0);
+      const padRow = (r) => { while (r.length < maxCols) r.push(''); return r; };
+      const data = firstHeader ? [padRow([...firstHeader]), ...allRows.map(padRow)] : allRows.map(padRow);
+      const ws = aoaToSheet(data);
+      XLSX.utils.book_append_sheet(wb, ws, sn.substring(0, 31));
+    }
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbout], { type: 'application/octet-stream' });
+    showResultFile('提取结果.xlsx', blob);
+  } else {
+    const zip = new JSZip();
+    for (const sn of extractSheets) {
+      let allRows = [];
+      for (const f of state.files) {
+        const fwb = state.parsedCache[f.name];
+        if (fwb && fwb.SheetNames.includes(sn)) {
+          const aoa = sheetToAoa(fwb, sn);
+          if (aoa.length > 0) allRows = allRows.concat(aoa);
+        }
+      }
+      if (allRows.length > 0) {
+        const ws = aoaToSheet(allRows);
+        const tmpWb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(tmpWb, ws, sn.substring(0, 31));
+        const wbout = XLSX.write(tmpWb, { bookType: 'xlsx', type: 'array' });
+        zip.file(`${sn}.xlsx`, wbout);
+      }
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    showResultFile('提取结果.zip', zipBlob);
+  }
+
+  execStatus.textContent = `✅ 完成：${extractSheets.length} 个 Sheet 已提取`;
+  recordUsage('extract-sheets');
+}
+
+// ===== Execute: Convert CSV =====
+async function execConvertCsv() {
+  const rd = state._resultData;
+  const mode = rd.mode;
+
+  if (mode === 'all') {
+    const aoa = [rd.headers, ...rd.data.map(o => rd.headers.map(h => o[h] ?? ''))];
+    downloadCSV(aoa, '转换结果.csv');
+    showResultFile('转换结果.csv', new Blob());
+  } else {
+    const zip = new JSZip();
+    for (const f of state.files) {
+      const wb = state.parsedCache[f.name];
+      for (const sn of wb.SheetNames) {
+        const aoa = sheetToAoa(wb, sn);
+        if (aoa.length > 0) {
+          const ws = aoaToSheet(aoa);
+          const csv = XLSX.utils.sheet_to_csv(ws);
+          zip.file(`${f.name.replace(/\.\w+$/, '')}_${sn}.csv`, '\ufeff' + csv);
+        }
+      }
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    showResultFile('CSV转换结果.zip', zipBlob);
+  }
+  execStatus.textContent = '✅ CSV 转换完成';
+  recordUsage('convert-csv');
+}
+
+// ===== Execute: Convert JSON =====
+async function execConvertJson() {
+  const rd = state._resultData;
+  const mode = rd.mode;
+  const format = getVal('cfg-convertJson-format');
+
+  if (mode === 'all') {
+    let output;
+    if (format === 'objects') {
+      output = rd.data;
+    } else {
+      output = [rd.headers, ...rd.data.map(o => rd.headers.map(h => o[h] ?? ''))];
+    }
+    const blob = new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' });
+    saveAs(blob, '转换结果.json');
+    showResultFile('转换结果.json', blob);
+  } else {
+    const zip = new JSZip();
+    for (const f of state.files) {
+      const wb = state.parsedCache[f.name];
+      for (const sn of wb.SheetNames) {
+        const objs = sheetToObjects(wb, sn);
+        let output;
+        if (format === 'objects') {
+          output = objs;
+        } else {
+          const h = objs.length > 0 ? Object.keys(objs[0]) : [];
+          output = [h, ...objs.map(o => h.map(k => o[k] ?? ''))];
+        }
+        zip.file(`${f.name.replace(/\.\w+$/, '')}_${sn}.json`, JSON.stringify(output, null, 2));
+      }
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    showResultFile('JSON转换结果.zip', zipBlob);
+  }
+  execStatus.textContent = '✅ JSON 转换完成';
+  recordUsage('convert-json');
+}
+
+// ============================================================
+// RESET / HOME
+// ============================================================
+function resetAll() {
+  // Clear all state
+  state.files = [];
+  state.operation = null;
+  state.subOp = null;
+  state.config = {};
+  state.templateFile = null;
+  state.parsedCache = {};
+  state._resultData = null;
+
+  // Clear UI
+  fileListEl.innerHTML = '';
+  document.getElementById('fileStatus').textContent = '尚未选择文件';
+  toStep2Btn.disabled = true;
+  resultArea.innerHTML = '';
+  execStatus.textContent = '准备就绪';
+  progressWrap.style.display = 'none';
+  progressBar.style.width = '0%';
+  document.getElementById('previewWrap').innerHTML =
+    '<table><thead><tr><th style="color:var(--gray-400);font-weight:400">暂无预览数据</th></tr></thead></table>';
+
+  // Reset file inputs
+  fileInput.value = '';
+  folderInput.value = '';
+
+  // Go to step 1
+  goToStep(1);
+}
+
+document.getElementById('homeBtn').addEventListener('click', () => {
+  if (state.files.length === 0 && state.operation === null) return;
+  if (confirm('确定要回到首页吗？当前操作进度将丢失。')) {
+    resetAll();
+  }
+});
+
+// ===== Stats modal =====
+document.getElementById('statsBtn').addEventListener('click', showStats);
+document.getElementById('statsCloseBtn').addEventListener('click', () => {
+  document.getElementById('statsModal').classList.remove('show');
+});
+document.getElementById('statsModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) document.getElementById('statsModal').classList.remove('show');
+});
+
+// Init badge & detect stats mode
+detectStatsMode().then(() => updateStatsBadge());
+
+// ============================================================
+// INIT
+// ============================================================
+console.log('Excel 工具箱已加载');
+</script>
+</body>
+</html>
